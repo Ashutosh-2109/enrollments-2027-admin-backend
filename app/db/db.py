@@ -7,15 +7,24 @@ from botocore.exceptions import ClientError
 
 
 class DatabaseError(Exception):
-    """Any unexpected error form DynamoDB's side"""
+    """Raised when any unexpected DynamoDB operation error occurs."""
 
 
 class ConditionFailedError(Exception):
-    """If a conditional write was rejected"""
+    """Raised when a conditional DynamoDB write operation fails."""
 
 
 class Database:
     def __init__(self) -> None:
+        """Initialize the DynamoDB connection.
+
+        Initializes a boto3 DynamoDB resource using environment variable configuration and creates a reference to the configured table
+
+        Environment Variables:
+            DYNAMODB_TABLE_NAME: Name of the DynamoDB table
+            AWS_REGION: AWS region in which table is hosted
+            DYNAMODB_ENDPOINT_URL: Custom endpoint URL for DynamoDB (useful for local testing)
+        """
         self.PK = "PK"
         self.SK = "SK"
         self.table_name = os.getenv("DYNAMODB_TABLE_NAME")
@@ -27,6 +36,21 @@ class Database:
         self.table = self.resource.Table(self.table_name)
 
     def get_item(self, pk: str, sk: str) -> Optional[dict]:
+        """Retrieves a single item using its partition and sort key.
+
+        Performs a GetItem operation in the configured DynamoDB table
+
+        Args:
+            pk: Partition key of the item.
+            sk: Sort key of the item.
+
+        Returns:
+            Optional[dict]: The retrieved item as a Python dictionary,
+            or None if the item does not exist.
+
+        Raises:
+            DatabaseError: If the DynamoDB operation fails.
+        """
         try:
             resp = self.table.get_item(Key={self.PK: pk, self.SK: sk})
         except ClientError as e:
@@ -47,6 +71,55 @@ class Database:
         consistent_read: bool = False,
         exclusive_start_key: Optional[dict] = None,
     ) -> tuple[list[dict], Optional[dict]]:
+        """Retrieves a single page of items matching a partition key.
+
+        Performs a DynamoDB Query operation using supplied PK and optional SK conditions
+
+        Only on SK condition is handled at a time
+
+        Args:
+            pk: Partition key value used to query the table.
+
+            sk_eq: Optional exact sort key value to match.
+
+            sk_begins_with: Optional sort key prefix used to match items
+                whose sort keys begin with the specified value.
+
+            sk_between: Optional tuple containing the lower and upper
+                sort key boundaries (inclusive).
+
+            filter_condition: Optional DynamoDB FilterExpression applied
+                to the queried items.
+
+            limit: Maximum number of items DynamoDB evaluates in this
+                query request. This is not necessarily the number of
+                items returned when a filter expression is applied.
+
+            scan_forward: Determines the sort order of returned items.
+                True sorts in ascending order; False sorts in descending
+                order.
+
+            consistent_read: Whether to use strongly consistent reads.
+                Strongly consistent reads are supported for tables and
+                local secondary indexes, but not global secondary indexes.
+
+            exclusive_start_key: Optional pagination key indicating
+                where the query should resume.
+
+        Returns:
+            tuple[list[dict], Optional[dict]]:
+                - A list of retrieved items.
+                - The LastEvaluatedKey for retrieving the next page,
+                  or None if no additional page exists.
+
+        Raises:
+            ValueError: If more than one sort key condition is provided.
+            DatabaseError: If the DynamoDB query operation fails.
+
+        Notes:
+            This method retrieves only one page. Use query() when all
+            matching items need to be retrieved automatically.
+        """
         if sum(x is not None for x in (sk_eq, sk_begins_with, sk_between)) > 1:
             raise ValueError("Use only one of sk_eq / sk_begins_with / sk_between")
 
@@ -91,12 +164,53 @@ class Database:
         limit: Optional[int] = None,
         scan_forward: bool = True,
         consistent_read: bool = False,
-    ) -> list[dict]: 
+    ) -> list[dict]:
+        """Retrieves matching items across multiple DynamoDB query pages.
+
+        Executes paginated DynamoDB Query operations until all matching 
+        items have been retrieved or the specified result limit is reached
+
+        Args:
+            pk: Partition key value used to query the table.
+
+            sk_eq: Optional exact sort key value to match.
+
+            sk_begins_with: Optional sort key prefix used to match items.
+
+            sk_between: Optional tuple containing the inclusive lower
+                and upper sort key boundaries.
+
+            filter_condition: Optional DynamoDB FilterExpression applied
+                to queried items.
+
+            limit: Maximum number of matching items to return.
+                None retrieves all matching items.
+
+            scan_forward: Determines the sort order of returned items.
+                True sorts in ascending order; False sorts in descending
+                order.
+
+            consistent_read: Whether to use strongly consistent reads.
+                Strongly consistent reads are not supported on global
+                secondary indexes.
+
+        Returns:
+            list[dict]: A list containing the matching DynamoDB items.
+
+        Raises:
+            ValueError: If the limit is negative or multiple sort key
+                conditions are provided.
+            DatabaseError: If a DynamoDB query operation fails.
+
+        Notes:
+            Unlike query_page(), this method automatically handles 
+            pagination internally.
+        """
         if limit is not None and limit < 0:
             raise ValueError("limit should be a positive number")
 
         if limit == 0:
-            return[]
+            return []
 
         items: list[dict] = []
         start_key: Optional[dict] = None
@@ -126,11 +240,36 @@ class Database:
         filter_condition: Optional[ConditionBase] = None,
         limit: Optional[int] = None,
     ) -> list[dict]:
+        """Retrieves items from the DynamoDB table using Scan operation.
+
+        Performs paginated Scan operations to retrieve items from the entire 
+        table, optionally applying a filter expression.
+
+        Args:
+            filter_condition: Optional DynamoDB FilterExpression used
+                to filter the scanned items.
+
+            limit: Maximum number of matching items to return.
+                None retrieves all matching items.
+
+        Returns:
+            list[dict]: A list containing the retrieved DynamoDB items.
+
+        Raises:
+            ValueError: If the specified limit is negative.
+            DatabaseError: If a DynamoDB scan operation fails.
+
+        Notes:
+            DynamoDB Scan evaluates items across the table rather than 
+            using partition key-based retrieval.
+            Filter expressions are applied after DynamoDB evaluates items. 
+            Therefore, fewer items may be returned than evaluated.
+        """
         if limit is not None and limit < 0:
             raise ValueError("limit should be a positive number")
 
         if limit == 0:
-            return[]
+            return []
 
         items: list[dict] = []
         start_key: Optional[dict] = None
@@ -158,6 +297,22 @@ class Database:
                 return items
 
     def batch_get(self, keys: Iterable[tuple[str, str]]) -> list[dict]:
+        """Retrieve multiple items using their PK and SKs.
+
+        Executes DynamoDB BatchGetItem operation in chunks of upto 100 keys per request
+
+        Args:
+            keys: An iterable of (partition_key, sort_key) tuples
+                identifying the items to retrieve.
+
+        Returns:
+            list[dict]: A list containing the retrieved items.
+                Items that do not exist are omitted from the result.
+
+        Raises:
+            DatabaseError: If a DynamoDB batch retrieval operation fails
+                or unprocessed keys remain after the configured retries.
+        """
         keys = list(dict.fromkeys(keys))
         results: list[dict] = []
 
@@ -185,6 +340,33 @@ class Database:
         overwrite: bool = True,
         condition: Optional[ConditionBase] = None,
     ) -> None:
+        """Insert or replace an item in the DynamoDB table.
+
+        Performs a DynamoDB PutItem operation
+
+        By default, an existing item with the same primary key is overwritten. 
+        When overwrite is False, the operation is performed only if the item
+        does not already exist.
+
+        Args:
+            item: Dictionary containing the item attributes.
+                Must include both the partition key (PK) and sort key (SK).
+
+            overwrite: Whether an existing item can be replaced.
+                True allows overwriting existing items.
+                False prevents overwriting existing items.
+
+            condition: Optional DynamoDB ConditionExpression that must
+                evaluate to True for the operation to succeed.
+
+        Returns:
+            None
+
+        Raises:
+            ValueError: If the item does not contain both PK and SK.
+            ConditionFailedError: If a conditional write operation fails.
+            DatabaseError: If the DynamoDB put operation fails.
+        """
         if self.PK not in item or self.SK not in item:
             raise ValueError("Item must contain PK or SK")
 
@@ -206,6 +388,36 @@ class Database:
         must_exist: bool = True,
         condition: Optional[ConditionBase] = None,
     ) -> dict:
+        """Update an attribute of an existing DynamoDB item.
+
+        Performs a DynamoDB UpdateItem operation
+
+        The PK and SK attributes cannot be modified
+
+        Args:
+            pk: Partition key of the item to update.
+
+            sk: Sort key of the item to update.
+
+            updates: Dictionary containing attribute names and their
+                corresponding new values.
+
+            must_exist: Whether the item must already exist before
+                the update is performed.
+
+            condition: Optional DynamoDB ConditionExpression that must
+                evaluate to True for the update to succeed.
+
+        Returns:
+            dict: The updated item containing all attributes after
+                the update operation.
+
+        Raises:
+            ValueError: If updates is empty or contains PK or SK.
+            ConditionFailedError: If the existence check or custom
+                condition evaluates to False.
+            DatabaseError: If the DynamoDB update operation fails.
+        """
         if not updates:
             raise ValueError("updates should not be empty")
 
@@ -239,6 +451,15 @@ class Database:
 
     @staticmethod
     def to_dynamo(value: Any) -> Any:
+        """Convert python values into DynamoDB-compatible values.
+
+        Args:
+            value: Python value to convert. Supports floats, dictionaries,
+                lists, tuples, and sets.
+
+        Returns:
+            Any: DynamoDB-compatible representation of the supplied value.
+        """
         if isinstance(value, float):
             return Decimal(str(value))
 
@@ -252,6 +473,14 @@ class Database:
 
     @staticmethod
     def from_dynamo(value: Any) -> Any:
+        """Convert DynamoDB-returned values into native python values.
+
+        Args:
+            value: Value returned by DynamoDB or boto3.
+
+        Returns:
+            Any: Converted Python representation of the supplied value.
+        """
         if isinstance(value, Decimal):
             return int(value) if value == value.to_integral_value() else float(value)
 
@@ -268,6 +497,26 @@ class Database:
 
     @staticmethod
     def run_write(fn, kwargs: dict) -> dict:
+        """Execute a DynamoDB write operation with error handling.
+
+        Executes the supplied boto3 write method using the provided keyword arguments
+
+        Args:
+            fn: Boto3 DynamoDB write operation to execute.
+                Examples include put_item and update_item.
+
+            kwargs: Dictionary containing the keyword arguments required
+                by the supplied DynamoDB operation.
+
+        Returns:
+            dict: Response returned by the executed DynamoDB operation.
+
+        Raises:
+            ConditionFailedError: If DynamoDB rejects the operation due
+                to a failed conditional expression.
+
+            DatabaseError: If any other DynamoDB ClientError occurs.
+        """
         try:
             return fn(**kwargs)
         except ClientError as e:
