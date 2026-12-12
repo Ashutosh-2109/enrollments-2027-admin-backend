@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..db import Database
 from ..models import Response
-from .application import ApplicationsRepository
+from .applications_repository import ApplicationsRepository
 
 
 class ResponsesRepository:
