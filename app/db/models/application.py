@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,8 @@ class Application(BaseModel):
         subdomain_code: Code of the selected subdomain.
         status: Current application status.
             Defaults to ApplicationStatus.IN_PROGRESS.
+        created_at: Timestamp of which the object was created.
+        last_modified_at: Timestamp of which the object was last modified at.
     """
 
     id: str
@@ -39,6 +42,9 @@ class Application(BaseModel):
     domain_code: str
     subdomain_code: str
     status: ApplicationStatus = ApplicationStatus.IN_PROGRESS
+
+    created_at: datetime
+    last_modified_at: datetime
 
     model_config = ConfigDict(
         str_strip_whitespace=True, extra="forbid", validate_assignment=True

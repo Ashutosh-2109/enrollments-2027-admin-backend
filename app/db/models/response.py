@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -16,6 +17,8 @@ class Response(BaseModel):
         application_id: Identifier of the application submitting
             the response.
         response: Submitted answer represented as a string.
+        created_at: Timestamp of which the object was created.
+        last_modified_at: Timestamp of which the object was last modified at.
     """
 
     id: str
@@ -23,6 +26,9 @@ class Response(BaseModel):
     round_number: int = Field(ge=1)
     application_id: str
     response: str
+
+    created_at: datetime
+    last_modified_at: datetime
 
     model_config = ConfigDict(
         str_strip_whitespace=True, extra="forbid", validate_assignment=True

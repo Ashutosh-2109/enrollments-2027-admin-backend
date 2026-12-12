@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +32,8 @@ class RoundResult(BaseModel):
             Must be greater than or equal to zero.
         status: Qualification outcome represented by ResultStatus.
             Can be QUALIFIED or DISQUALIFIED.
+        created_at: Timestamp of which the object was created.
+        last_modified_at: Timestamp of which the object was last modified at.
     """
 
     cycle: int
@@ -38,6 +41,9 @@ class RoundResult(BaseModel):
     application_id: str
     score: float = Field(ge=0)
     status: ResultStatus
+
+    created_at: datetime
+    last_modified_at: datetime
 
     model_config = ConfigDict(
         str_strip_whitespace=True, extra="forbid", validate_assignment=True

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -37,6 +38,8 @@ class Question(BaseModel):
         timed: Whether the question has a time limit or not
         time_seconds: The time limit of the particular question
             Used only for questions which are timed
+        created_at: Timestamp of which the object was created.
+        last_modified_at: Timestamp of which the object was last modified at.
     """
 
     id: str
@@ -49,6 +52,9 @@ class Question(BaseModel):
     correct: str | None = None
     timed: bool = False
     time_seconds: int | None = Field(default=None, gt=0)
+
+    created_at: datetime
+    last_modified_at: datetime
 
     model_config = ConfigDict(
         str_strip_whitespace=True, extra="forbid", validate_assignment=True
