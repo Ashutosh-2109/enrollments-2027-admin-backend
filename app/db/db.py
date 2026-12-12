@@ -1,6 +1,8 @@
 import os
 from typing import Optional, Iterable, Any
 from decimal import Decimal
+from datetime import datetime, timezone
+
 import boto3
 from boto3.dynamodb.conditions import Attr, ConditionBase, Key
 from botocore.exceptions import ClientError
@@ -15,6 +17,8 @@ class ConditionFailedError(Exception):
 
 
 class Database:
+    DATETIME_PREFIX = "__dt__"
+
     def __init__(self) -> None:
         """Initialize the DynamoDB connection.
 
@@ -485,6 +489,13 @@ class Database:
         if isinstance(value, float):
             return Decimal(str(value))
 
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo = timezone.utc)
+            else:
+                value = value.astimezone(timezone.utc)
+            return f"{Database.DATETIME_PREFIX}{value.isoformat()}"
+
         if isinstance(value, dict):
             return {k: Database.to_dynamo(v) for k, v in value.items()}
 
@@ -505,6 +516,10 @@ class Database:
         """
         if isinstance(value, Decimal):
             return int(value) if value == value.to_integral_value() else float(value)
+
+        if isinstance(value, str) and value.startswith(Database.DATETIME_PREFIX):
+            iso_str = value[len(Database.DATETIME_PREFIX) :]
+            return datetime.fromisoformat(iso_str)
 
         if isinstance(value, dict):
             return {k: Database.from_dynamo(v) for k, v in value.items()}
