@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..db import Database
 from ..models import Response
+from .application import ApplicationsRepository
 
 
 class ResponsesRepository:
@@ -13,8 +14,9 @@ class ResponsesRepository:
     SK: RESPONSE#<question_id>
     """
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database, applications: ApplicationsRepository) -> None:
         self.db = db
+        self.applications = applications
 
     @staticmethod
     def _pk(cycle: int, round_number: int, application_id: str) -> str:
@@ -58,6 +60,48 @@ class ResponsesRepository:
             self._from_item(item, cycle, round_number, application_id)
             for item in items
         ]
+
+    def _round_numbers(self, cycle: int) -> list[int]:
+        """Round numbers of a cycle (PK: CYCLE#<cycle>, SK: ROUND#<nn>)."""
+        items = self.db.query(f"CYCLE#{cycle}", sk_begins_with="ROUND#")
+        return [int(item[self.db.SK].removeprefix("ROUND#")) for item in items]
+
+    def get_responses_from_user(
+        self,
+        user_id: str,
+        cycle: int | None = None,
+        round_number: int | None = None,
+    ) -> list[Response]:
+        """Retrieve a user's responses across all of their applications.
+
+        Args:
+            user_id: Identifier of the user.
+            cycle: Optional enrollment cycle. All cycles if omitted.
+            round_number: Optional round. All rounds if omitted.
+
+        Returns:
+            list[Response]: Matching responses (empty list if none).
+        """
+        responses: list[Response] = []
+        rounds_by_cycle: dict[int, list[int]] = {}
+
+        for application in self.applications.get_applications_from_user(user_id, cycle):
+            if round_number is not None:
+                rounds = [round_number]
+            else:
+                if application.cycle not in rounds_by_cycle:
+                    rounds_by_cycle[application.cycle] = self._round_numbers(
+                        application.cycle
+                    )
+                rounds = rounds_by_cycle[application.cycle]
+
+            for number in rounds:
+                responses.extend(
+                    self.get_responses_from_application(
+                        application.cycle, number, application.id
+                    )
+                )
+        return responses
 
     def save_response(self, response: Response) -> Response:
         """Creates the response, or replaces the earlier answer to that question."""
