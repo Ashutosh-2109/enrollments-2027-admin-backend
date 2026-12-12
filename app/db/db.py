@@ -449,6 +449,28 @@ class Database:
         resp = self.run_write(self.table.update_item, kwargs)
         return self.from_dynamo(resp.get("Attributes", {}))
 
+    def delete_item(self, pk: str, sk: str, condition: Optional[ConditionBase] = None) -> None:
+        """Delete a single item from the table using the PK and the SK
+
+        Args:
+            pk: Partition key of the item to delete
+            sk: Sort key of the item to delete
+            condition: Optional DynamoDB ConditionExpression that must 
+                evaluate to True for the delete to succeed
+
+        Returns:
+            None
+
+        Raises:
+            ConditionFailedError: If the existence check or custom
+                condition evaluates to False.
+            DatabaseError: If the DynamoDB update operation fails.
+        """
+        kwargs: dict[str, Any] = {"Key": {self.PK: pk, self.SK: sk}}
+        if condition is not None:
+            kwargs["ConditionExpression"] = condition
+        self.run_write(self.table.delete_item, kwargs)
+
     @staticmethod
     def to_dynamo(value: Any) -> Any:
         """Convert python values into DynamoDB-compatible values.
