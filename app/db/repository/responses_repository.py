@@ -1,6 +1,7 @@
 """Repository layer for response persistence in DynamoDB."""
 
 from __future__ import annotations
+from datetime import datetime
 
 from ..db import Database
 from ..models import Response
@@ -29,12 +30,16 @@ class ResponsesRepository:
     def _from_item(
         self, item: dict, cycle: int, round_number: int, application_id: str
     ) -> Response:
+        item = self.db.from_dynamo(item)
+
         return Response(
             id=item[self.db.SK].removeprefix("RESPONSE#"),
             cycle=cycle,
             round_number=round_number,
             application_id=application_id,
             response=item["response"],
+            created_at=item["created_at"],
+            last_modified_at=item["last_modified_at"],
         )
 
     def get_response(
@@ -57,8 +62,7 @@ class ResponsesRepository:
             sk_begins_with="RESPONSE#",
         )
         return [
-            self._from_item(item, cycle, round_number, application_id)
-            for item in items
+            self._from_item(item, cycle, round_number, application_id) for item in items
         ]
 
     def _round_numbers(self, cycle: int) -> list[int]:
@@ -105,13 +109,17 @@ class ResponsesRepository:
 
     def save_response(self, response: Response) -> Response:
         """Creates the response, or replaces the earlier answer to that question."""
-        self.db.put_item(
+        item = {
             {
                 self.db.PK: self._pk(
                     response.cycle, response.round_number, response.application_id
                 ),
                 self.db.SK: self._sk(response.id),
                 "response": response.response,
+                "created_at": response.created_at,
+                "last_modified_at": response.last_modified_at,
             }
-        )
+        }
+        self.db.put_item(item)
+
         return response

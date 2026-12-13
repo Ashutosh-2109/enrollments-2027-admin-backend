@@ -1,7 +1,7 @@
 """Repository layer for application persistence in DynamoDB."""
 
 from __future__ import annotations
-
+from datetime import datetime
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, ConditionBase
@@ -59,13 +59,17 @@ class ApplicationsRepository:
 
     def _to_item(self, application: Application) -> dict[str, Any]:
         """Convert an ``Application`` model into a DynamoDB item dictionary."""
-        return {
+        item = {
             self.db.PK: self._pk(application.user_id),
             self.db.SK: self._sk(application.cycle, application.id),
             "domain": f"{self.DOMAIN_PREFIX}{application.domain_code}",
             "subdomain": f"{self.SUBDOMAIN_PREFIX}{application.subdomain_code}",
             "status": application.status.value,
+            "created_at": application.created_at,
+            "last_modified_at": application.last_modified_at,
         }
+
+        return self.db.to_dynamo(item)
 
     def _from_item(self, item: dict[str, Any]) -> Application:
         """Convert a raw DynamoDB item dictionary into an ``Application`` model.
@@ -79,6 +83,8 @@ class ApplicationsRepository:
         Raises:
             ValueError: If keys or prefixed attributes do not match the expected schema.
         """
+        item = self.db.from_dynamo(item)
+
         pk = item[self.db.PK]
         sk = item[self.db.SK]
         if not isinstance(pk, str) or not pk.startswith(self.USER_PK_PREFIX):
@@ -95,7 +101,9 @@ class ApplicationsRepository:
         )
         domain_raw = item["domain"]
         subdomain_raw = item["subdomain"]
-        if not isinstance(domain_raw, str) or not domain_raw.startswith(self.DOMAIN_PREFIX):
+        if not isinstance(domain_raw, str) or not domain_raw.startswith(
+            self.DOMAIN_PREFIX
+        ):
             raise ValueError(f"Invalid application domain format: {domain_raw!r}")
         if not isinstance(subdomain_raw, str) or not subdomain_raw.startswith(
             self.SUBDOMAIN_PREFIX
@@ -109,6 +117,8 @@ class ApplicationsRepository:
             domain_code=domain_raw.removeprefix(self.DOMAIN_PREFIX),
             subdomain_code=subdomain_raw.removeprefix(self.SUBDOMAIN_PREFIX),
             status=ApplicationStatus(item["status"]),
+            created_at=item["created_at"],
+            last_modified_at=item["last_modified_at"],
         )
 
     def _ensure_unique_subdomain(
@@ -135,7 +145,9 @@ class ApplicationsRepository:
         )
         if exclude_application_id is not None:
             excluded_sk = self._sk(cycle, exclude_application_id)
-            existing = [item for item in existing if item.get(self.db.SK) != excluded_sk]
+            existing = [
+                item for item in existing if item.get(self.db.SK) != excluded_sk
+            ]
 
         if existing:
             raise ValueError(
@@ -166,10 +178,9 @@ class ApplicationsRepository:
     ) -> list[Application]:
         """Scan application items for a cycle with an optional extra filter."""
         # Both USER# prefix and CYCLE#<cycle>#APPL# are needed to isolate applications in single-table scans.
-        condition: ConditionBase = (
-            Attr(self.db.PK).begins_with(self.USER_PK_PREFIX)
-            & Attr(self.db.SK).begins_with(self._cycle_prefix(cycle))
-        )
+        condition: ConditionBase = Attr(self.db.PK).begins_with(
+            self.USER_PK_PREFIX
+        ) & Attr(self.db.SK).begins_with(self._cycle_prefix(cycle))
         if extra_condition is not None:
             condition &= extra_condition
 
@@ -384,7 +395,9 @@ class ApplicationsRepository:
             selection-period lock before calling this method.
         """
         if domain_code is None and subdomain_code is None:
-            raise ValueError("At least one of domain_code or subdomain_code must be provided")
+            raise ValueError(
+                "At least one of domain_code or subdomain_code must be provided"
+            )
 
         probe = Application(
             id=application_id,

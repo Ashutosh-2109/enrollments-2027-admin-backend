@@ -1,7 +1,7 @@
 """Repository layer for user profile persistence in DynamoDB."""
 
 from __future__ import annotations
-
+from datetime import datetime
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
@@ -38,14 +38,20 @@ class UsersRepository:
 
     def _to_item(self, user: User) -> dict[str, Any]:
         """Convert a ``User`` model into a DynamoDB item dictionary."""
-        return {
+        item = {
             self.db.PK: self._pk(user.id),
             self.db.SK: self.PROFILE_SK,
+            "username": user.username,
             "name": user.name,
             "reg_no": user.reg_no,
             "email": str(user.email),
+            "phone_no": user.phone_no,
             "firebase_uid": user.firebase_uid,
+            "created_at": user.created_at,
+            "last_modified_at": user.last_modified_at,
         }
+
+        return self.db.to_dynamo(item)
 
     def _from_item(self, item: dict[str, Any]) -> User:
         """Convert a raw DynamoDB item dictionary into a validated ``User`` model.
@@ -60,15 +66,19 @@ class UsersRepository:
             ValueError: If the item's ``PK`` does not match ``USER#<id>`` or
                 attribute validation fails.
         """
+        item = self.db.from_dynamo(item)
+
         pk = item[self.db.PK]
         if not isinstance(pk, str) or not pk.startswith(self.PK_PREFIX):
             raise ValueError(f"Invalid user PK format: {pk!r}")
 
         return User(
             id=pk.removeprefix(self.PK_PREFIX),
+            username=item["username"],
             name=item["name"],
             reg_no=item["reg_no"],
             email=item["email"],
+            phone_no=item["phone_no"],
             firebase_uid=item["firebase_uid"],
         )
 
