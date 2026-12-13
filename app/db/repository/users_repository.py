@@ -38,7 +38,7 @@ class UsersRepository:
 
     def _to_item(self, user: User) -> dict[str, Any]:
         """Convert a ``User`` model into a DynamoDB item dictionary."""
-        item = {
+        return {
             self.db.PK: self._pk(user.id),
             self.db.SK: self.PROFILE_SK,
             "username": user.username,
@@ -50,8 +50,6 @@ class UsersRepository:
             "created_at": user.created_at,
             "last_modified_at": user.last_modified_at,
         }
-
-        return self.db.to_dynamo(item)
 
     def _from_item(self, item: dict[str, Any]) -> User:
         """Convert a raw DynamoDB item dictionary into a validated ``User`` model.
@@ -66,8 +64,6 @@ class UsersRepository:
             ValueError: If the item's ``PK`` does not match ``USER#<id>`` or
                 attribute validation fails.
         """
-        item = self.db.from_dynamo(item)
-
         pk = item[self.db.PK]
         if not isinstance(pk, str) or not pk.startswith(self.PK_PREFIX):
             raise ValueError(f"Invalid user PK format: {pk!r}")
@@ -80,6 +76,8 @@ class UsersRepository:
             email=item["email"],
             mobile_no=item["mobile_no"],
             firebase_uid=item["firebase_uid"],
+            created_at=item["created_at"],
+            last_modified_at=item["last_modified_at"],
         )
 
     def create_user(self, user: User) -> User:
