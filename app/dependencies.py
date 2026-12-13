@@ -3,7 +3,9 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from db import Database
+from app.db import Database
+from app.db.repository import UsersRepository
+from app.db.repository import DomainsRepository, ResultsRepository, RoundsRepository
 
 
 @lru_cache
@@ -15,3 +17,30 @@ def get_database() -> Database:
     all repository classes
     """
     return Database()
+
+
+def get_users_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> UsersRepository:
+    """
+    Provides a UsersRepository bound to the shared Database instance
+    """
+    return UsersRepository(db)
+
+
+def get_rounds_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> RoundsRepository:
+    return RoundsRepository(db)
+
+
+def get_results_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> ResultsRepository:
+    return ResultsRepository(db)
+
+
+def get_domains_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> DomainsRepository:
+    return DomainsRepository(db)
