@@ -506,24 +506,24 @@ class Database:
             return False, False
 
     def release_lock(self, pk: str, sk: str, item: str) -> None:
-    """Best-effort removal of a lock created by a failed operation
+        """Best-effort removal of a lock created by a failed operation
 
-        Args:
-            pk: Partition key of the item to delete
-            sk: Sort key of the item to delete
-            item: The item for which lock is being removed 
+            Args:
+                pk: Partition key of the item to delete
+                sk: Sort key of the item to delete
+                item: The item for which lock is being removed 
 
-        Returns:
-            None
-        """
-    try:
-        self.delete_item(
-            pk,
-            sk,
-            condition=Attr("item").eq(item),
-        )
-    except ConditionFailedError:
-        pass
+            Returns:
+                None
+            """
+        try:
+            self.delete_item(
+                pk,
+                sk,
+                condition=Attr("item").eq(item),
+            )
+        except ConditionFailedError:
+            pass
 
 
     @staticmethod

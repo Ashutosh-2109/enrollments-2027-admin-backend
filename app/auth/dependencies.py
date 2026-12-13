@@ -1,6 +1,6 @@
-from __future__ import Annotations
+from __future__ import annotations
 
-from dataclass import dataclass
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
