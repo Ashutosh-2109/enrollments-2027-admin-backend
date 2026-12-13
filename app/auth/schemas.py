@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
-LoginStatus = Literal["registered", "registration_required"]
+LoginStatus = Literal["registered", "registration_required", "not_listed"]
 
 class UserOut(BaseModel):
     """Public representation of a registered user
@@ -38,7 +38,6 @@ class LoginResponse(BaseModel):
         - ``registration_required``: user is authenticated but has no profile,
           so ``profile`` is populated with prefilled onboarding data.
     """
-
     status: LoginStatus
     user: UserOut | None = None
     profile: GoogleProfile | None = None
@@ -49,11 +48,6 @@ class RegisterRequest(BaseModel):
     ``email`` and ``firebase_uid`` are deliberately absent: both are derived
     from the verified token, never trusted from the client.
     """
-
-    reg_no: str = Field(
-        pattern=r"^\d{2}[A-Z]{3}\d{4}$",
-        examples=["25BCE2349"],
-    )
     username: str = Field(
         pattern=r"^[a-z0-9_]{3,30}$",
         examples=["sayujya"],
@@ -68,11 +62,6 @@ class RegisterRequest(BaseModel):
         str_strip_whitespace=True,
         extra="forbid",
     )
-
-    @field_validator("reg_no", mode="before")
-    @classmethod
-    def normalize_reg_no(cls, value: object) -> object:
-        return value.upper() if isinstance(value, str) else value
 
     @field_validator("username", mode="before")
     @classmethod

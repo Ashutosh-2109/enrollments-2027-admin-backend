@@ -55,12 +55,11 @@ async def register_endpoint(
     users: UsersRepository = Depends(get_users_repository),
 ) -> LoginResponse:
     """
-    Register a new user by creating their application profile.
+    Complete an existing user's profile by taking in username and mobile_no. 
 
     Args:
         payload (RegisterRequest): Registration details supplied by the user.
             Includes:
-            - reg_no (str): User's registration number.
             - username (str): Desired username.
             - mobile_no (str): User's mobile number.
             - name (str, optional): User's name.

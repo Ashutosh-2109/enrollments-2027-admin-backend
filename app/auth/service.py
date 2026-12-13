@@ -50,6 +50,16 @@ def login(claims: FirebaseClaims, users: UsersRepository) -> LoginResponse:
     user = users.get_user(claims.uid)
     if user is None:
         return LoginResponse(
+            status="not_listed",
+            profile=GoogleProfile(
+                name=claims.name,
+                email=claims.email,
+                picture=claims.picture,
+            ),
+        )
+
+    if user.username is None and user.mobile_no is None:
+        return LoginResponse(
             status="registration_required",
             profile=GoogleProfile(
                 name=claims.name,
