@@ -32,7 +32,6 @@ class QuestionsRepository:
     def _from_item(
         self, item: dict, cycle: int, round_number: int, subdomain_code: str
     ) -> Question:
-        item = self.db.from_dynamo(item)
         data = {k: v for k, v in item.items() if k not in (self.db.PK, self.db.SK)}
         # The data model allows an empty `options` map, but the entity rejects
         # it on subjective questions
@@ -49,15 +48,13 @@ class QuestionsRepository:
         )
 
     def _to_item(self, question: Question) -> dict:
-        item = {
+        return {
             self.db.PK: self._pk(
                 question.cycle, question.round_number, question.subdomain_code
             ),
             self.db.SK: self._sk(question.id),
             **question.model_dump(mode="json", exclude=_KEY_FIELDS, exclude_none=True),
         }
-
-        return self.db.to_dynamo(item)
 
     def get_question(
         self, cycle: int, round_number: int, subdomain_code: str, question_id: str

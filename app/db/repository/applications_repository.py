@@ -59,7 +59,7 @@ class ApplicationsRepository:
 
     def _to_item(self, application: Application) -> dict[str, Any]:
         """Convert an ``Application`` model into a DynamoDB item dictionary."""
-        item = {
+        return {
             self.db.PK: self._pk(application.user_id),
             self.db.SK: self._sk(application.cycle, application.id),
             "domain": f"{self.DOMAIN_PREFIX}{application.domain_code}",
@@ -68,8 +68,6 @@ class ApplicationsRepository:
             "created_at": application.created_at,
             "last_modified_at": application.last_modified_at,
         }
-
-        return self.db.to_dynamo(item)
 
     def _from_item(self, item: dict[str, Any]) -> Application:
         """Convert a raw DynamoDB item dictionary into an ``Application`` model.
@@ -83,8 +81,6 @@ class ApplicationsRepository:
         Raises:
             ValueError: If keys or prefixed attributes do not match the expected schema.
         """
-        item = self.db.from_dynamo(item)
-
         pk = item[self.db.PK]
         sk = item[self.db.SK]
         if not isinstance(pk, str) or not pk.startswith(self.USER_PK_PREFIX):

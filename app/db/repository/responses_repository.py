@@ -30,8 +30,6 @@ class ResponsesRepository:
     def _from_item(
         self, item: dict, cycle: int, round_number: int, application_id: str
     ) -> Response:
-        item = self.db.from_dynamo(item)
-
         return Response(
             id=item[self.db.SK].removeprefix("RESPONSE#"),
             cycle=cycle,
