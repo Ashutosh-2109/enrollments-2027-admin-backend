@@ -202,7 +202,7 @@ class RoundsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
-        round.last_modified_at = datetime.now(timezone.utc)
+        round_.last_modified_at = datetime.now(timezone.utc)
 
         self.db.put_item(
             self._to_item(round_), condition=Attr(self.db.PK).exists()

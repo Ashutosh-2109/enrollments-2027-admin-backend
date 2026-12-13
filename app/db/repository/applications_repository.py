@@ -1,7 +1,7 @@
 """Repository layer for application persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, ConditionBase
