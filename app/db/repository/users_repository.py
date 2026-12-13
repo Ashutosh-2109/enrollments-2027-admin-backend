@@ -45,7 +45,7 @@ class UsersRepository:
             "name": user.name,
             "reg_no": user.reg_no,
             "email": str(user.email),
-            "phone_no": user.phone_no,
+            "mobile_no": user.mobile_no,
             "firebase_uid": user.firebase_uid,
             "created_at": user.created_at,
             "last_modified_at": user.last_modified_at,
@@ -78,7 +78,7 @@ class UsersRepository:
             name=item["name"],
             reg_no=item["reg_no"],
             email=item["email"],
-            phone_no=item["phone_no"],
+            mobile_no=item["mobile_no"],
             firebase_uid=item["firebase_uid"],
         )
 
