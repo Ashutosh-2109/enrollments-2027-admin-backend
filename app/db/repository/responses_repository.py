@@ -108,15 +108,13 @@ class ResponsesRepository:
     def save_response(self, response: Response) -> Response:
         """Creates the response, or replaces the earlier answer to that question."""
         item = {
-            {
-                self.db.PK: self._pk(
-                    response.cycle, response.round_number, response.application_id
-                ),
-                self.db.SK: self._sk(response.id),
-                "response": response.response,
-                "created_at": response.created_at,
-                "last_modified_at": response.last_modified_at,
-            }
+            self.db.PK: self._pk(
+                response.cycle, response.round_number, response.application_id
+            ),
+            self.db.SK: self._sk(response.id),
+            "response": response.response,
+            "created_at": response.created_at,
+            "last_modified_at": response.last_modified_at,
         }
         self.db.put_item(item)
 

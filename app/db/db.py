@@ -74,15 +74,19 @@ class Database:
         scan_forward: bool = True,
         consistent_read: bool = False,
         exclusive_start_key: Optional[dict] = None,
+        index_name: Optional[str] = None,
+        pk_name: Optional[str] = None,
+        sk_name: Optional[str] = None,
     ) -> tuple[list[dict], Optional[dict]]:
         """Retrieves a single page of items matching a partition key.
 
         Performs a DynamoDB Query operation using supplied PK and optional SK conditions
+        on either the base table or a Global Secondary Index (GSI).
 
-        Only on SK condition is handled at a time
+        Only one SK condition is handled at a time.
 
         Args:
-            pk: Partition key value used to query the table.
+            pk: Partition key value used to query the table or index.
 
             sk_eq: Optional exact sort key value to match.
 
@@ -110,6 +114,16 @@ class Database:
             exclusive_start_key: Optional pagination key indicating
                 where the query should resume.
 
+            index_name: Optional Global Secondary Index name (e.g., ``"GSI1"``).
+                When provided, ``pk_name`` defaults to ``"<index_name>PK"`` and
+                ``sk_name`` defaults to ``"<index_name>SK"``.
+
+            pk_name: Optional partition key attribute name override. Defaults
+                to ``self.PK`` on the base table or ``"<index_name>PK"`` on a GSI.
+
+            sk_name: Optional sort key attribute name override. Defaults to
+                ``self.SK`` on the base table or ``"<index_name>SK"`` on a GSI.
+
         Returns:
             tuple[list[dict], Optional[dict]]:
                 - A list of retrieved items.
@@ -117,7 +131,8 @@ class Database:
                   or None if no additional page exists.
 
         Raises:
-            ValueError: If more than one sort key condition is provided.
+            ValueError: If more than one sort key condition is provided, or
+                if ``consistent_read=True`` is requested on a GSI.
             DatabaseError: If the DynamoDB query operation fails.
 
         Notes:
@@ -127,20 +142,30 @@ class Database:
         if sum(x is not None for x in (sk_eq, sk_begins_with, sk_between)) > 1:
             raise ValueError("Use only one of sk_eq / sk_begins_with / sk_between")
 
-        key_cond = Key(self.PK).eq(pk)
+        if index_name is not None and consistent_read:
+            raise ValueError("Strongly consistent reads are not supported on GSIs")
+
+        pk_attr = pk_name or (f"{index_name}PK" if index_name else self.PK)
+        sk_attr = sk_name or (f"{index_name}SK" if index_name else self.SK)
+
+        key_cond = Key(pk_attr).eq(pk)
 
         if sk_eq is not None:
-            key_cond &= Key(self.SK).eq(sk_eq)
+            key_cond &= Key(sk_attr).eq(sk_eq)
         elif sk_begins_with is not None:
-            key_cond &= Key(self.SK).begins_with(sk_begins_with)
+            key_cond &= Key(sk_attr).begins_with(sk_begins_with)
         elif sk_between is not None:
-            key_cond &= Key(self.SK).between(*sk_between)
+            key_cond &= Key(sk_attr).between(*sk_between)
 
         kwargs: dict[str, Any] = {
             "KeyConditionExpression": key_cond,
             "ScanIndexForward": scan_forward,
-            "ConsistentRead": consistent_read,
         }
+
+        if index_name is not None:
+            kwargs["IndexName"] = index_name
+        else:
+            kwargs["ConsistentRead"] = consistent_read
 
         if filter_condition is not None:
             kwargs["FilterExpression"] = filter_condition
@@ -168,6 +193,9 @@ class Database:
         limit: Optional[int] = None,
         scan_forward: bool = True,
         consistent_read: bool = False,
+        index_name: Optional[str] = None,
+        pk_name: Optional[str] = None,
+        sk_name: Optional[str] = None,
     ) -> list[dict]:
         """Retrieves matching items across multiple DynamoDB query pages.
 
@@ -175,7 +203,7 @@ class Database:
         items have been retrieved or the specified result limit is reached
 
         Args:
-            pk: Partition key value used to query the table.
+            pk: Partition key value used to query the table or index.
 
             sk_eq: Optional exact sort key value to match.
 
@@ -198,12 +226,19 @@ class Database:
                 Strongly consistent reads are not supported on global
                 secondary indexes.
 
+            index_name: Optional Global Secondary Index name (e.g., ``"GSI1"``).
+
+            pk_name: Optional partition key attribute name override.
+
+            sk_name: Optional sort key attribute name override.
+
         Returns:
             list[dict]: A list containing the matching DynamoDB items.
 
         Raises:
-            ValueError: If the limit is negative or multiple sort key
-                conditions are provided.
+            ValueError: If the limit is negative, multiple sort key
+                conditions are provided, or ``consistent_read=True`` is
+                used with a GSI.
             DatabaseError: If a DynamoDB query operation fails.
 
         Notes:
@@ -231,6 +266,9 @@ class Database:
                 scan_forward=scan_forward,
                 consistent_read=consistent_read,
                 exclusive_start_key=start_key,
+                index_name=index_name,
+                pk_name=pk_name,
+                sk_name=sk_name,
             )
             items.extend(page)
 
