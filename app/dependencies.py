@@ -5,6 +5,7 @@ from fastapi import Depends
 
 from app.db import Database
 from app.db.repository import UsersRepository
+from app.db.repository import DomainsRepository, ResultsRepository, RoundsRepository
 
 
 @lru_cache
@@ -25,3 +26,21 @@ def get_users_repository(
     Provides a UsersRepository bound to the shared Database instance
     """
     return UsersRepository(db)
+
+
+def get_rounds_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> RoundsRepository:
+    return RoundsRepository(db)
+
+
+def get_results_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> ResultsRepository:
+    return ResultsRepository(db)
+
+
+def get_domains_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> DomainsRepository:
+    return DomainsRepository(db)
