@@ -1,7 +1,7 @@
 """Repository layer for user profile persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
@@ -96,6 +96,9 @@ class UsersRepository:
             ConditionFailedError: If a profile with the same ``user.id`` already exists.
             DatabaseError: If the DynamoDB ``PutItem`` operation fails.
         """
+        user.created_at = datetime.now(timezone.utc)
+        user.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(self._to_item(user), overwrite=False)
         return user
 

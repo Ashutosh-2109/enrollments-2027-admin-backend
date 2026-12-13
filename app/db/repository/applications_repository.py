@@ -416,6 +416,7 @@ class ApplicationsRepository:
             )
 
         updates: dict[str, Any] = {}
+        updates["last_modified_at"] = datetime.now(timezone.utc)
         if domain_code is not None:
             updates["domain"] = f"{self.DOMAIN_PREFIX}{probe.domain_code}"
         if subdomain_code is not None:
@@ -455,5 +456,5 @@ class ApplicationsRepository:
             user_id,
             cycle,
             application_id,
-            {"status": status_val},
+            {"status": status_val, "last_modified_at": datetime.now(timezone.utc)},
         )
