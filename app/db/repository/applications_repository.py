@@ -401,6 +401,8 @@ class ApplicationsRepository:
             cycle=cycle,
             domain_code=domain_code if domain_code is not None else "TECH",
             subdomain_code=subdomain_code if subdomain_code is not None else "CC",
+            created_at=datetime.now(timezone.utc),
+            last_modified_at=datetime.now(timezone.utc),
         )
         if domain_code is not None and not probe.domain_code:
             raise ValueError("domain_code cannot be empty")
