@@ -3,7 +3,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from db import Database
+from app.db import Database
+from app.db.repository import UsersRepository
 
 
 @lru_cache
@@ -15,3 +16,12 @@ def get_database() -> Database:
     all repository classes
     """
     return Database()
+
+
+def get_users_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> UsersRepository:
+    """
+    Provides a UsersRepository bound to the shared Database instance
+    """
+    return UsersRepository(db)
