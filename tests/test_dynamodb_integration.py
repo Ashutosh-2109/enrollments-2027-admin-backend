@@ -13,8 +13,24 @@ from uuid import uuid4
 import boto3
 
 from app.db import ConditionFailedError, Database
-from app.db.models import Domain, ResultStatus, Round, RoundResult, RoundStatus, Subdomain
-from app.db.repository import DomainsRepository, ResultsRepository, RoundsRepository
+from app.db.models import (
+    Application,
+    ApplicationStatus,
+    Domain,
+    ResultStatus,
+    Round,
+    RoundResult,
+    RoundStatus,
+    Subdomain,
+    User,
+)
+from app.db.repository import (
+    ApplicationsRepository,
+    DomainsRepository,
+    ResultsRepository,
+    RoundsRepository,
+    UsersRepository,
+)
 
 
 class DynamoDBIntegrationTests(unittest.TestCase):
@@ -44,6 +60,58 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                 AttributeDefinitions=[
                     {"AttributeName": "PK", "AttributeType": "S"},
                     {"AttributeName": "SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI1PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI1SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI2PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI2SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI3PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI3SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI4PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI4SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI5PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI5SK", "AttributeType": "S"},
+                ],
+                GlobalSecondaryIndexes=[
+                    {
+                        "IndexName": "GSI1",
+                        "KeySchema": [
+                            {"AttributeName": "GSI1PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI1SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
+                    {
+                        "IndexName": "GSI2",
+                        "KeySchema": [
+                            {"AttributeName": "GSI2PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI2SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
+                    {
+                        "IndexName": "GSI3",
+                        "KeySchema": [
+                            {"AttributeName": "GSI3PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI3SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
+                    {
+                        "IndexName": "GSI4",
+                        "KeySchema": [
+                            {"AttributeName": "GSI4PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI4SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
+                    {
+                        "IndexName": "GSI5",
+                        "KeySchema": [
+                            {"AttributeName": "GSI5PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI5SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
                 ],
                 BillingMode="PAY_PER_REQUEST",
             )
@@ -53,10 +121,46 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                 rounds = RoundsRepository(db)
                 results = ResultsRepository(db)
                 domains = DomainsRepository(db)
+                applications = ApplicationsRepository(db)
+                users = UsersRepository(db)
                 now = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
-                round_ = Round(cycle=2027, number=1, status=RoundStatus.ACTIVE,
-                               created_at=now, last_modified_at=now)
+                with self.assertRaises(ValueError):
+                    db.query("CYCLE#2027", consistent_read=True, index_name="GSI1")
+
+                user = User(
+                    id="user-1",
+                    username="apte",
+                    name="Apte",
+                    reg_no="25BCE2349",
+                    email="apte@example.com",
+                    mobile_no="9999999999",
+                    firebase_uid="fb-user-1",
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                preloaded_user = User(
+                    id="user-2",
+                    name="Preloaded",
+                    reg_no="25BCE2350",
+                    email="preloaded@example.com",
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                users.create_user(user)
+                users.create_user(preloaded_user)
+                self.assertEqual(users.get_user("user-1"), user)
+                self.assertEqual(users.get_user_by_firebase_uid("fb-user-1"), user)
+                self.assertIsNone(users.get_user_by_firebase_uid("missing"))
+                self.assertEqual(users.get_user("user-2"), preloaded_user)
+
+                round_ = Round(
+                    cycle=2027,
+                    number=1,
+                    status=RoundStatus.ACTIVE,
+                    created_at=now,
+                    last_modified_at=now,
+                )
                 rounds.create_round(round_)
                 self.assertEqual(rounds.get_round(2027, 1), round_)
                 self.assertEqual(rounds.get_rounds(2027), [round_])
@@ -67,31 +171,83 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                 rounds.update_round(closed)
                 self.assertIsNone(rounds.get_active_round(2027))
 
-                result = RoundResult(cycle=2027, round_number=1, application_id="app-1",
-                                     score=3.5, status=ResultStatus.QUALIFIED,
-                                     created_at=now, last_modified_at=now)
-                results.create_result(result)
+                app1 = Application(
+                    id="app-1",
+                    user_id="user-1",
+                    cycle=2027,
+                    domain_code="TECH",
+                    subdomain_code="CC",
+                    status=ApplicationStatus.IN_PROGRESS,
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                app2 = Application(
+                    id="app-2",
+                    user_id="user-2",
+                    cycle=2027,
+                    domain_code="DESIGN",
+                    subdomain_code="UI",
+                    status=ApplicationStatus.ACCEPTED,
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                applications.create_application(app1)
+                applications.create_application(app2)
+                self.assertEqual(len(applications.get_applications_by_cycle(2027)), 2)
+                self.assertEqual(applications.get_applications_by_domain(2027, "TECH", "CC"), [app1])
+                self.assertEqual(applications.get_applications_by_domain(2027, subdomain_code="UI"), [app2])
+                self.assertEqual(
+                    applications.get_applications_by_status(2027, ApplicationStatus.ACCEPTED),
+                    [app2],
+                )
+                app1_accepted = applications.update_application_status(
+                    "user-1", 2027, "app-1", ApplicationStatus.ACCEPTED
+                )
+                self.assertEqual(
+                    len(applications.get_applications_by_status(2027, ApplicationStatus.ACCEPTED)),
+                    2,
+                )
+                app1_moved = applications.update_application_selection(
+                    "user-1", 2027, "app-1", domain_code="MGMT", subdomain_code="OPS"
+                )
+                self.assertEqual(app1_moved.status, app1_accepted.status)
+                self.assertEqual(applications.get_applications_by_domain(2027, "TECH"), [])
+                self.assertEqual(
+                    applications.get_applications_by_domain(2027, "MGMT", "OPS"),
+                    [app1_moved],
+                )
+
+                result = RoundResult(
+                    cycle=2027,
+                    round_number=1,
+                    application_id="app-1",
+                    score=3.5,
+                    status=ResultStatus.QUALIFIED,
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                results.create_result(result, user_id="user-1")
                 self.assertEqual(results.get_result(2027, 1, "app-1"), result)
                 self.assertEqual(results.get_results_for_round(2027, 1), [result])
                 self.assertEqual(results.get_results_for_application(2027, "app-1"), [result])
                 revised = result.model_copy(update={"score": 4.0})
-                results.update_result(revised)
+                results.update_result(revised, user_id="user-1")
                 self.assertEqual(results.get_result(2027, 1, "app-1"), revised)
 
-                db.put_item({"PK": "USER#user-1", "SK": "CYCLE#2027#APPL#app-1"})
-                db.put_item({"PK": "USER#user-2", "SK": "CYCLE#2027#APPL#app-2"})
                 higher = result.model_copy(update={"application_id": "app-2", "score": 9.5})
-                results.create_result(higher)
+                results.create_result(higher, user_id="user-2")
                 self.assertEqual(results.get_results_for_round(2027, 1), [higher, revised])
                 self.assertEqual(results.get_results_from_user("user-1"), [revised])
                 self.assertEqual(results.get_results_from_user("user-1", 2027), [revised])
                 self.assertEqual(results.get_results_from_user("user-1", 2028), [])
                 self.assertEqual(results.get_results_from_user("missing"), [])
 
-                domain = Domain(code="TECH", name="Technology", created_at=now,
-                                last_modified_at=now)
-                subdomain = Subdomain(domain_code="TECH", code="WEB", name="Web",
-                                      created_at=now, last_modified_at=now)
+                domain = Domain(
+                    code="TECH", name="Technology", created_at=now, last_modified_at=now
+                )
+                subdomain = Subdomain(
+                    domain_code="TECH", code="WEB", name="Web", created_at=now, last_modified_at=now
+                )
                 domains.create_domain(domain)
                 domains.create_subdomain(subdomain)
                 self.assertEqual(domains.get_domain("TECH"), domain)

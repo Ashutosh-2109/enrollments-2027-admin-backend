@@ -1,12 +1,13 @@
 """Repository layer for application persistence in DynamoDB."""
 
 from __future__ import annotations
+
 from datetime import datetime, timezone
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr, ConditionBase
+from boto3.dynamodb.conditions import Attr
 
-from ..db import Database
+from ..db import ConditionFailedError, Database
 from ..models import Application, ApplicationStatus
 
 
@@ -19,6 +20,10 @@ class ApplicationsRepository:
         - ``domain``: ``DOMAIN#<domain_code>``
         - ``subdomain``: ``SUBDOMAIN#<subdomain_code>``
         - ``status``: ``accepted`` | ``rejected`` | ``in_progress``
+        - ``GSI1PK``: ``CYCLE#<cycle>``
+        - ``GSI1SK``: ``DOMAIN#<domain>#SUBDOMAIN#<subdomain>#STATUS#<STATUS>#USER#<user_id>#APPL#<application_id>``
+        - ``GSI2PK``: ``CYCLE#<cycle>#STATUS#<STATUS>``
+        - ``GSI2SK``: ``DOMAIN#<domain>#SUBDOMAIN#<subdomain>#USER#<user_id>#APPL#<application_id>``
 
     Attributes:
         db: Shared ``Database`` wrapper instance provided via dependency injection.
@@ -34,6 +39,12 @@ class ApplicationsRepository:
     APPL_SK_SEGMENT = "#APPL#"
     DOMAIN_PREFIX = "DOMAIN#"
     SUBDOMAIN_PREFIX = "SUBDOMAIN#"
+    GSI1_NAME = "GSI1"
+    GSI2_NAME = "GSI2"
+    GSI1_PK = "GSI1PK"
+    GSI1_SK = "GSI1SK"
+    GSI2_PK = "GSI2PK"
+    GSI2_SK = "GSI2SK"
 
     def __init__(self, db: Database) -> None:
         """Initialize the repository with a ``Database`` dependency.
@@ -57,6 +68,66 @@ class ApplicationsRepository:
             return self.CYCLE_SK_PREFIX
         return f"{self.CYCLE_SK_PREFIX}{cycle}{self.APPL_SK_SEGMENT}"
 
+    def _gsi1_pk(self, cycle: int) -> str:
+        """Build the GSI1 partition key for application discovery within a cycle."""
+        return f"{self.CYCLE_SK_PREFIX}{cycle}"
+
+    def _gsi1_sk(
+        self,
+        domain_code: str,
+        subdomain_code: str,
+        status: ApplicationStatus,
+        user_id: str,
+        application_id: str,
+    ) -> str:
+        """Build the GSI1 sort key encoding domain, subdomain, status, user, and application."""
+        return (
+            f"{self.DOMAIN_PREFIX}{domain_code}"
+            f"#{self.SUBDOMAIN_PREFIX}{subdomain_code}"
+            f"#STATUS#{status.value.upper()}"
+            f"#{self.USER_PK_PREFIX}{user_id}"
+            f"{self.APPL_SK_SEGMENT}{application_id}"
+        )
+
+    def _gsi2_pk(self, cycle: int, status: ApplicationStatus) -> str:
+        """Build the GSI2 partition key for filtering cycle applications by status."""
+        return f"{self.CYCLE_SK_PREFIX}{cycle}#STATUS#{status.value.upper()}"
+
+    def _gsi2_sk(
+        self,
+        domain_code: str,
+        subdomain_code: str,
+        user_id: str,
+        application_id: str,
+    ) -> str:
+        """Build the GSI2 sort key encoding domain, subdomain, user, and application."""
+        return (
+            f"{self.DOMAIN_PREFIX}{domain_code}"
+            f"#{self.SUBDOMAIN_PREFIX}{subdomain_code}"
+            f"#{self.USER_PK_PREFIX}{user_id}"
+            f"{self.APPL_SK_SEGMENT}{application_id}"
+        )
+
+    def _gsi_attributes(self, application: Application) -> dict[str, str]:
+        """Build all GSI key attributes derived from an ``Application`` model."""
+        return {
+            self.GSI1_PK: self._gsi1_pk(application.cycle),
+            self.GSI1_SK: self._gsi1_sk(
+                application.domain_code,
+                application.subdomain_code,
+                application.status,
+                application.user_id,
+                application.id,
+            ),
+            self.GSI2_PK: self._gsi2_pk(application.cycle, application.status),
+            self.GSI2_SK: self._gsi2_sk(
+                application.domain_code,
+                application.subdomain_code,
+                application.user_id,
+                application.id,
+            ),
+        }
+
     def _to_item(self, application: Application) -> dict[str, Any]:
         """Convert an ``Application`` model into a DynamoDB item dictionary."""
         return {
@@ -67,6 +138,7 @@ class ApplicationsRepository:
             "status": application.status.value,
             "created_at": application.created_at,
             "last_modified_at": application.last_modified_at,
+            **self._gsi_attributes(application),
         }
 
     def _from_item(self, item: dict[str, Any]) -> Application:
@@ -151,6 +223,18 @@ class ApplicationsRepository:
                 f"{subdomain_code!r} in cycle {cycle}"
             )
 
+    def _get_existing_application(
+        self,
+        user_id: str,
+        cycle: int,
+        application_id: str,
+    ) -> Application:
+        """Fetch an existing application or raise ``ConditionFailedError`` if missing."""
+        item = self.db.get_item(self._pk(user_id), self._sk(cycle, application_id))
+        if item is None:
+            raise ConditionFailedError("Condition check failed")
+        return self._from_item(item)
+
     def _update_fields(
         self,
         user_id: str,
@@ -166,22 +250,6 @@ class ApplicationsRepository:
             must_exist=True,
         )
         return self._from_item(updated)
-
-    def _scan_cycle_applications(
-        self,
-        cycle: int,
-        extra_condition: ConditionBase | None = None,
-    ) -> list[Application]:
-        """Scan application items for a cycle with an optional extra filter."""
-        # Both USER# prefix and CYCLE#<cycle>#APPL# are needed to isolate applications in single-table scans.
-        condition: ConditionBase = Attr(self.db.PK).begins_with(
-            self.USER_PK_PREFIX
-        ) & Attr(self.db.SK).begins_with(self._cycle_prefix(cycle))
-        if extra_condition is not None:
-            condition &= extra_condition
-
-        items = self.db.scan(filter_condition=condition)
-        return [self._from_item(item) for item in items]
 
     def create_application(self, application: Application) -> Application:
         """Persist a new application while enforcing uniqueness per ``(user_id, cycle, subdomain)``.
@@ -261,7 +329,7 @@ class ApplicationsRepository:
         return [self._from_item(item) for item in items]
 
     def get_applications_by_cycle(self, cycle: int) -> list[Application]:
-        """Retrieve all applications in a given enrollment cycle (Access Pattern AAP2).
+        """Retrieve all applications in a given enrollment cycle via ``GSI1`` (Access Pattern AAP2).
 
         Args:
             cycle: Enrollment cycle year.
@@ -270,14 +338,14 @@ class ApplicationsRepository:
             list[Application]: All applications found for the cycle.
 
         Raises:
-            DatabaseError: If the DynamoDB ``Scan`` operation fails.
+            DatabaseError: If the DynamoDB ``Query`` operation fails.
             ValueError: If any stored item has an invalid format.
-
-        Notes:
-            Temporarily uses a table scan until ``GSI1`` is configured.
         """
-        # TODO: Replace scan with GSI1 query once GSIs are configured.
-        return self._scan_cycle_applications(cycle)
+        items = self.db.query(
+            pk=self._gsi1_pk(cycle),
+            index_name=self.GSI1_NAME,
+        )
+        return [self._from_item(item) for item in items]
 
     def get_applications_by_domain(
         self,
@@ -285,7 +353,7 @@ class ApplicationsRepository:
         domain_code: str | None = None,
         subdomain_code: str | None = None,
     ) -> list[Application]:
-        """Retrieve applications in a cycle by domain and/or subdomain (Access Pattern AAP3).
+        """Retrieve applications in a cycle by domain and/or subdomain via ``GSI1`` (Access Pattern AAP3).
 
         Args:
             cycle: Enrollment cycle year.
@@ -298,43 +366,62 @@ class ApplicationsRepository:
         Raises:
             ValueError: If neither ``domain_code`` nor ``subdomain_code`` is
                 provided, or if a supplied code is empty.
-            DatabaseError: If the DynamoDB ``Scan`` operation fails.
+            DatabaseError: If the DynamoDB ``Query`` operation fails.
 
         Notes:
-            Temporarily uses a table scan until ``GSI1`` is configured. Once
-            ``GSI1`` (``GSI1PK=CYCLE#<cycle>``, ``GSI1SK=DOMAIN#...#SUBDOMAIN#...``)
-            is active, querying by subdomain prefix will require ``domain_code``.
+            When ``domain_code`` is supplied, queries ``GSI1`` with a
+            ``GSI1SK`` prefix. When only ``subdomain_code`` is supplied,
+            queries ``GSI1PK = CYCLE#<cycle>`` with a filter expression on
+            ``subdomain``.
         """
-        # TODO: Replace scan with GSI1 query once GSIs are configured.
         if domain_code is None and subdomain_code is None:
             raise ValueError(
                 "At least one of domain_code or subdomain_code must be provided"
             )
 
-        cond: ConditionBase | None = None
+        cleaned_domain: str | None = None
         if domain_code is not None:
             cleaned_domain = domain_code.strip()
             if not cleaned_domain:
                 raise ValueError("domain_code cannot be empty")
-            cond = Attr("domain").eq(f"{self.DOMAIN_PREFIX}{cleaned_domain}")
 
+        cleaned_subdomain: str | None = None
         if subdomain_code is not None:
             cleaned_subdomain = subdomain_code.strip()
             if not cleaned_subdomain:
                 raise ValueError("subdomain_code cannot be empty")
-            sub_cond = Attr("subdomain").eq(
-                f"{self.SUBDOMAIN_PREFIX}{cleaned_subdomain}"
-            )
-            cond = sub_cond if cond is None else (cond & sub_cond)
 
-        return self._scan_cycle_applications(cycle, extra_condition=cond)
+        if cleaned_domain is not None:
+            # Trailing delimiters prevent prefix matches across codes like TECH vs TECH_AI or CC vs CC2.
+            if cleaned_subdomain is not None:
+                sk_prefix = (
+                    f"{self.DOMAIN_PREFIX}{cleaned_domain}"
+                    f"#{self.SUBDOMAIN_PREFIX}{cleaned_subdomain}#STATUS#"
+                )
+            else:
+                sk_prefix = f"{self.DOMAIN_PREFIX}{cleaned_domain}#{self.SUBDOMAIN_PREFIX}"
+            items = self.db.query(
+                pk=self._gsi1_pk(cycle),
+                sk_begins_with=sk_prefix,
+                index_name=self.GSI1_NAME,
+            )
+        else:
+            items = self.db.query(
+                pk=self._gsi1_pk(cycle),
+                filter_condition=Attr("subdomain").eq(
+                    f"{self.SUBDOMAIN_PREFIX}{cleaned_subdomain}"
+                ),
+                index_name=self.GSI1_NAME,
+            )
+
+        return [self._from_item(item) for item in items]
 
     def get_applications_by_status(
         self,
         cycle: int,
         status: ApplicationStatus,
     ) -> list[Application]:
-        """Retrieve applications in a cycle filtered by status (Access Pattern AAP4).
+        """Retrieve applications in a cycle filtered by status via ``GSI2`` (Access Pattern AAP4).
 
         Args:
             cycle: Enrollment cycle year.
@@ -346,17 +433,14 @@ class ApplicationsRepository:
         Raises:
             ValueError: If ``status`` is not a valid ``ApplicationStatus`` or
                 any stored item has an invalid format.
-            DatabaseError: If the DynamoDB ``Scan`` operation fails.
-
-        Notes:
-            Temporarily uses a table scan until ``GSI2`` is configured.
+            DatabaseError: If the DynamoDB ``Query`` operation fails.
         """
-        # TODO: Replace scan with GSI2 query once GSIs are configured.
-        status_val = ApplicationStatus(status).value
-        return self._scan_cycle_applications(
-            cycle,
-            extra_condition=Attr("status").eq(status_val),
+        status_enum = ApplicationStatus(status)
+        items = self.db.query(
+            pk=self._gsi2_pk(cycle, status_enum),
+            index_name=self.GSI2_NAME,
         )
+        return [self._from_item(item) for item in items]
 
     def update_application_selection(
         self,
@@ -367,6 +451,9 @@ class ApplicationsRepository:
         subdomain_code: str | None = None,
     ) -> Application:
         """Update the domain and/or subdomain selection on an existing application.
+
+        Reads the current record first so ``GSI1SK`` and ``GSI2SK`` (which
+        combine domain, subdomain, and status) stay synchronized on partial updates.
 
         Args:
             user_id: Identifier of the applicant.
@@ -394,35 +481,41 @@ class ApplicationsRepository:
             raise ValueError(
                 "At least one of domain_code or subdomain_code must be provided"
             )
+        if domain_code is not None and not domain_code.strip():
+            raise ValueError("domain_code cannot be empty")
+        if subdomain_code is not None and not subdomain_code.strip():
+            raise ValueError("subdomain_code cannot be empty")
 
-        probe = Application(
-            id=application_id,
-            user_id=user_id,
-            cycle=cycle,
-            domain_code=domain_code if domain_code is not None else "TECH",
-            subdomain_code=subdomain_code if subdomain_code is not None else "CC",
-            created_at=datetime.now(timezone.utc),
+        current = self._get_existing_application(user_id, cycle, application_id)
+        updated_app = Application(
+            id=current.id,
+            user_id=current.user_id,
+            cycle=current.cycle,
+            domain_code=domain_code if domain_code is not None else current.domain_code,
+            subdomain_code=(
+                subdomain_code if subdomain_code is not None else current.subdomain_code
+            ),
+            status=current.status,
+            created_at=current.created_at,
             last_modified_at=datetime.now(timezone.utc),
         )
-        if domain_code is not None and not probe.domain_code:
-            raise ValueError("domain_code cannot be empty")
-        if subdomain_code is not None and not probe.subdomain_code:
-            raise ValueError("subdomain_code cannot be empty")
 
         if subdomain_code is not None:
             self._ensure_unique_subdomain(
                 user_id,
                 cycle,
-                probe.subdomain_code,
+                updated_app.subdomain_code,
                 exclude_application_id=application_id,
             )
 
-        updates: dict[str, Any] = {}
-        updates["last_modified_at"] = datetime.now(timezone.utc)
+        updates: dict[str, Any] = {
+            "last_modified_at": updated_app.last_modified_at,
+            **self._gsi_attributes(updated_app),
+        }
         if domain_code is not None:
-            updates["domain"] = f"{self.DOMAIN_PREFIX}{probe.domain_code}"
+            updates["domain"] = f"{self.DOMAIN_PREFIX}{updated_app.domain_code}"
         if subdomain_code is not None:
-            updates["subdomain"] = f"{self.SUBDOMAIN_PREFIX}{probe.subdomain_code}"
+            updates["subdomain"] = f"{self.SUBDOMAIN_PREFIX}{updated_app.subdomain_code}"
 
         return self._update_fields(user_id, cycle, application_id, updates)
 
@@ -435,6 +528,8 @@ class ApplicationsRepository:
     ) -> Application:
         """Update only the status of an existing application.
 
+        Reads the current record first so ``GSI1SK``, ``GSI2PK``, and
+        ``GSI2SK`` stay synchronized with the existing domain and subdomain.
         Kept separate from ``update_application_selection()`` so status
         transitions (e.g., accepting or rejecting applicants) remain
         independent of the selection-period lock.
@@ -451,12 +546,28 @@ class ApplicationsRepository:
         Raises:
             ValueError: If ``status`` is not a valid ``ApplicationStatus``.
             ConditionFailedError: If the application does not exist.
-            DatabaseError: If the DynamoDB ``UpdateItem`` operation fails.
+            DatabaseError: If the DynamoDB operations fail.
         """
-        status_val = ApplicationStatus(status).value
+        status_enum = ApplicationStatus(status)
+        current = self._get_existing_application(user_id, cycle, application_id)
+        updated_app = Application(
+            id=current.id,
+            user_id=current.user_id,
+            cycle=current.cycle,
+            domain_code=current.domain_code,
+            subdomain_code=current.subdomain_code,
+            status=status_enum,
+            created_at=current.created_at,
+            last_modified_at=datetime.now(timezone.utc),
+        )
+
         return self._update_fields(
             user_id,
             cycle,
             application_id,
-            {"status": status_val, "last_modified_at": datetime.now(timezone.utc)},
+            {
+                "status": updated_app.status.value,
+                "last_modified_at": updated_app.last_modified_at,
+                **self._gsi_attributes(updated_app),
+            },
         )

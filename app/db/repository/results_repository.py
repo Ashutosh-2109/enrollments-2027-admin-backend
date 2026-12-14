@@ -16,16 +16,29 @@ class ResultsRepository:
     Uses the single-table item layout:
         - ``PK``: ``CYCLE#<cycle>#ROUND#<number:02d>``
         - ``SK``: ``RESULT#<application_id>``
+        - ``GSI3PK``: ``USER#<user_id>``
+        - ``GSI3SK``: ``CYCLE#<cycle>#ROUND#<number:02d>#APPL#<application_id>``
+        - ``GSI4PK``: ``CYCLE#<cycle>#ROUND#<number:02d>``
+        - ``GSI4SK``: ``SCORE#<score:06.1f>#USER#<user_id>#APPL#<application_id>``
 
     Attributes:
         db: Shared ``Database`` wrapper provided via dependency injection.
 
     Notes:
-        User lookups use application keys under ``USER#<user_id>`` with sort keys
-        ``CYCLE#<cycle>#APPL#<application_id>``. Application result lookups rely
-        on configured round records. Authorization and scoring belong to the
-        service layer. Writes preserve caller-supplied timestamps.
+        ``RoundResult`` does not store ``user_id``, so callers pass ``user_id``
+        to ``create_result()`` and ``update_result()`` to keep ``GSI3`` and
+        ``GSI4`` keys populated without looking up the parent application.
+        Authorization and scoring belong to the service layer. ``create_result()``
+        sets ``created_at`` and ``last_modified_at``, and ``update_result()``
+        refreshes ``last_modified_at``.
     """
+
+    GSI3_NAME = "GSI3"
+    GSI4_NAME = "GSI4"
+    GSI3_PK = "GSI3PK"
+    GSI3_SK = "GSI3SK"
+    GSI4_PK = "GSI4PK"
+    GSI4_SK = "GSI4SK"
 
     def __init__(self, db: Database) -> None:
         """Initialize the repository with a shared Database dependency.
@@ -70,22 +83,69 @@ class ResultsRepository:
             raise ValueError("application_id cannot be empty")
         return f"RESULT#{application_id}"
 
-    def _to_item(self, result: RoundResult) -> dict[str, Any]:
-        """Convert a validated model into an item dictionary.
+    @staticmethod
+    def _validate_user_id(user_id: str) -> str:
+        """Validate and strip ``user_id`` used for GSI key construction."""
+        if not user_id or not user_id.strip():
+            raise ValueError("user_id cannot be empty")
+        return user_id.strip()
+
+    @staticmethod
+    def _format_score(score: float) -> str:
+        """Format score with 4 zero-padded integer digits and 1 decimal digit for GSI4 sorting."""
+        rounded = round(score, 1)
+        if rounded < 0 or rounded >= 10000:
+            raise ValueError("score must be between 0 and 9999.9 for GSI4 sorting")
+        return f"{rounded:06.1f}"
+
+    @classmethod
+    def _gsi3_pk(cls, user_id: str) -> str:
+        """Build the GSI3 partition key for user result history."""
+        return f"USER#{cls._validate_user_id(user_id)}"
+
+    @staticmethod
+    def _gsi3_sk(cycle: int, round_number: int, application_id: str) -> str:
+        """Build the GSI3 sort key including application_id to distinguish multi-application rounds."""
+        return f"CYCLE#{cycle}#ROUND#{round_number:02d}#APPL#{application_id}"
+
+    @classmethod
+    def _gsi4_sk(cls, score: float, user_id: str, application_id: str) -> str:
+        """Build the GSI4 sort key for score-ordered round leaderboards."""
+        return (
+            f"SCORE#{cls._format_score(score)}"
+            f"#USER#{cls._validate_user_id(user_id)}"
+            f"#APPL#{application_id}"
+        )
+
+    def _to_item(self, result: RoundResult, user_id: str) -> dict[str, Any]:
+        """Convert a validated model into an item dictionary including GSI3 and GSI4 keys.
 
         Args:
             result: Validated result model, including caller-supplied timestamps.
+            user_id: Identifier of the user who owns the application; passed
+                separately because ``RoundResult`` does not carry ``user_id``
+                and ``GSI3PK`` / ``GSI4SK`` require it.
 
         Returns:
             dict[str, Any]: Item attributes; Database performs DynamoDB value serialization.
         """
+        clean_user_id = self._validate_user_id(user_id)
+        pk = self._pk(result.cycle, result.round_number)
         return {
-            self.db.PK: self._pk(result.cycle, result.round_number),
+            self.db.PK: pk,
             self.db.SK: self._sk(result.application_id),
             "score": result.score,
             "status": result.status.value,
             "created_at": result.created_at,
             "last_modified_at": result.last_modified_at,
+            self.GSI3_PK: self._gsi3_pk(clean_user_id),
+            self.GSI3_SK: self._gsi3_sk(
+                result.cycle, result.round_number, result.application_id
+            ),
+            self.GSI4_PK: pk,
+            self.GSI4_SK: self._gsi4_sk(
+                result.score, clean_user_id, result.application_id
+            ),
         }
 
     def _from_item(self, item: dict[str, Any]) -> RoundResult:
@@ -118,23 +178,28 @@ class ResultsRepository:
             last_modified_at=item["last_modified_at"],
         )
 
-    def create_result(self, result: RoundResult) -> RoundResult:
+    def create_result(self, result: RoundResult, user_id: str) -> RoundResult:
         """Persist a new result without overwriting an existing result.
 
         Args:
             result: Validated result model, including caller-supplied timestamps.
+            user_id: Identifier of the user who owns ``result.application_id``.
+                Passed explicitly because ``RoundResult`` does not store
+                ``user_id``, while ``GSI3PK`` and ``GSI4SK`` require it for
+                user history and leaderboard indexing.
 
         Returns:
             RoundResult: Validated model with its stored or supplied timestamps.
 
         Raises:
+            ValueError: If ``user_id`` is empty or ``result.score`` exceeds GSI4 bounds.
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
-        result.created_at = datetime.now(timezone.utc) 
-        result.last_modified_at = datetime.now(timezone.utc)
-
-        self.db.put_item(self._to_item(result), overwrite=False)
+        now = datetime.now(timezone.utc)
+        result.created_at = now
+        result.last_modified_at = now
+        self.db.put_item(self._to_item(result, user_id), overwrite=False)
         return result
 
     def get_result(
@@ -159,69 +224,53 @@ class ResultsRepository:
         return self._from_item(item) if item is not None else None
 
     def get_results_for_round(self, cycle: int, round_number: int) -> list[RoundResult]:
-        """Retrieve the round leaderboard, highest score first (AAP7).
+        """Retrieve the round leaderboard, highest score first, via ``GSI4`` (AAP7).
 
         Args:
             cycle: Enrollment cycle year.
             round_number: Round number, starting at 1.
 
         Returns:
-            list[RoundResult]: Matching models, or an empty list when none exist.
+            list[RoundResult]: Matching models ordered by descending ``GSI4SK``,
+            or an empty list when none exist.
 
         Raises:
             DatabaseError: If a DynamoDB operation fails.
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
-
-        Notes:
-            All matching results are loaded and sorted in memory. Equal scores
-            are ordered by application ID for deterministic output.
         """
         items = self.db.query(
-            self._pk(cycle, round_number), sk_begins_with="RESULT#"
+            self._pk(cycle, round_number),
+            scan_forward=False,
+            index_name=self.GSI4_NAME,
         )
-        return sorted(
-            (self._from_item(item) for item in items),
-            key=lambda result: (-result.score, result.application_id),
-        )
+        return [self._from_item(item) for item in items]
 
     def get_results_from_user(
         self, user_id: str, cycle: int | None = None
     ) -> list[RoundResult]:
-        """Retrieve results across a user's applications (UAP5).
+        """Retrieve results across a user's applications via ``GSI3`` (UAP4 / UAP5).
 
         Args:
             user_id: User identifier without the ``USER#`` prefix.
             cycle: Enrollment cycle year. None includes all cycles.
 
         Returns:
-            list[RoundResult]: Matching models, or an empty list when none exist.
+            list[RoundResult]: Matching models ordered by ``GSI3SK``, or an
+            empty list when none exist.
 
         Raises:
             DatabaseError: If a DynamoDB operation fails.
-            ValueError: If key parsing or model validation fails.
+            ValueError: If ``user_id`` is empty or key parsing/validation fails.
             KeyError: If a stored item is missing a required attribute.
-            ValueError: If user_id is empty or whitespace.
-
-        Notes:
-            Uses the ApplicationsRepository key layout directly. Results are
-            ordered by cycle, application ID, and round number. The caller must
-            supply the authenticated user ID or enforce admin access.
         """
-        if not user_id or not user_id.strip():
-            raise ValueError("user_id cannot be empty")
-        prefix = "CYCLE#" if cycle is None else f"CYCLE#{cycle}#APPL#"
-        applications = self.db.query(f"USER#{user_id}", sk_begins_with=prefix)
-        results: list[RoundResult] = []
-        for item in applications:
-            sk = item[self.db.SK]
-            if not isinstance(sk, str) or not sk.startswith("CYCLE#") or "#APPL#" not in sk:
-                raise ValueError(f"Invalid application SK: {sk!r}")
-            cycle_str, application_id = sk.removeprefix("CYCLE#").split("#APPL#", 1)
-            results.extend(self.get_results_for_application(int(cycle_str), application_id))
-        return sorted(
-            results, key=lambda result: (result.cycle, result.application_id, result.round_number)
+        sk_begins_with = f"CYCLE#{cycle}#ROUND#" if cycle is not None else None
+        items = self.db.query(
+            self._gsi3_pk(user_id),
+            sk_begins_with=sk_begins_with,
+            index_name=self.GSI3_NAME,
         )
+        return [self._from_item(item) for item in items]
 
     def get_results_for_application(
         self, cycle: int, application_id: str
@@ -255,22 +304,27 @@ class ResultsRepository:
                 results.append(result)
         return results
 
-    def update_result(self, result: RoundResult) -> RoundResult:
+    def update_result(self, result: RoundResult, user_id: str) -> RoundResult:
         """Replace an existing result without creating a missing record.
 
         Args:
             result: Validated result model, including caller-supplied timestamps.
+            user_id: Identifier of the user who owns ``result.application_id``.
+                Passed explicitly because ``RoundResult`` does not store
+                ``user_id``, while ``GSI3PK`` and ``GSI4SK`` must be kept in
+                sync when a score or result changes.
 
         Returns:
             RoundResult: Validated model with its stored or supplied timestamps.
 
         Raises:
+            ValueError: If ``user_id`` is empty or ``result.score`` exceeds GSI4 bounds.
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
         result.last_modified_at = datetime.now(timezone.utc)
 
         self.db.put_item(
-            self._to_item(result), condition=Attr(self.db.PK).exists()
+            self._to_item(result, user_id), condition=Attr(self.db.PK).exists()
         )
         return result
