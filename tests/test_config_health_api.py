@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from app.api.config import get_config
 from app.api.health import health
-from app.api.config_schemas import HealthResponse
+from app.api.health import HealthResponse
 from app.config import Settings
 from app.db import DatabaseError
 from app.db.models import Domain, Round, RoundStatus, Subdomain

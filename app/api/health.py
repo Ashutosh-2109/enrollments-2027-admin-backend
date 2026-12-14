@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.api.config_schemas import HealthResponse
+from pydantic import BaseModel
+
 from app.db import Database, DatabaseError
 from app.dependencies import get_database
+
+
+class HealthResponse(BaseModel):
+    status: str
+    database: str
+
 
 router = APIRouter(tags=["health"])
 
