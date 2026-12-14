@@ -126,8 +126,6 @@ def register_user(
             "mobile_no": payload.mobile_no,
             "last_modified_at": now,
         }
-        if payload.name is not None:
-            updates["name"] = payload.name
 
         updated = users.update_user(user.id, updates)
         success = True
