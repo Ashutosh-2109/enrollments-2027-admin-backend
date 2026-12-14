@@ -107,19 +107,43 @@ def register_user(
     if user.username is not None and user.mobile_no is not None:
         return RegisterResult(user=user, created=False)
 
-    if payload.username != (user.username or ""):
-        existing = users.get_user_by_username(payload.username)
-        if existing is not None and existing.id != user.id:
+    db: Database = users.db
+    lock_pk = f"{USERNAME_LOCK_PREFIX}{payload.username}"
+    created_locks: list[str] = []
+    success = False
+
+    try:
+        acquired, created = db.acquire_lock(lock_pk, LOCK_SK, claims.uid)
+        if created:
+            created_locks.append(lock_pk)
+        if not acquired:
             raise RegistrationConflict("username_taken")
 
-    now = datetime.now(timezone.utc)
-    updates: dict[str, object] = {
-        "username": payload.username,
-        "mobile_no": payload.mobile_no,
-        "last_modified_at": datetime.now(timezone.utc),
-    }
-    if payload.name is not None:
-        updates["name"] = payload.name
+        now = datetime.now(timezone.utc)
+        updates: dict[str, object] = {
+            "username": payload.username,
+            "mobile_no": payload.mobile_no,
+            "last_modified_at": now,
+        }
+        if payload.name is not None:
+            updates["name"] = payload.name
 
-    updated = users.update_user(user.id, updates)
-    return RegisterResult(user=updated, created=True)
+        updated = users.update_user(user.id, updates)
+        success = True
+        return RegisterResult(user=updated, created=True)
+
+    except ConditionFailedError:
+        existing = users.get_user(claims.uid)
+        if (
+            existing is not None
+            and existing.username is not None
+            and existing.mobile_no is not None
+        ):
+            success = True
+            return RegisterResult(user=existing, created=False)
+        raise RegistrationConflict("already_registered")
+
+    finally:
+        if not success:
+            for created_lock_pk in created_locks:
+                db.release_lock(created_lock_pk, LOCK_SK, claims.uid)
