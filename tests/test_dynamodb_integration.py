@@ -11,7 +11,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import boto3
+from fastapi.testclient import TestClient
 
+from app.auth.dependencies import get_current_user
+from app.config import Settings, get_settings
 from app.db import ConditionFailedError, Database
 from app.db.models import (
     Application,
@@ -31,6 +34,8 @@ from app.db.repository import (
     RoundsRepository,
     UsersRepository,
 )
+from app.dependencies import get_database
+from app.main import create_app
 
 
 class DynamoDBIntegrationTests(unittest.TestCase):
@@ -258,8 +263,44 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                 renamed = subdomain.model_copy(update={"name": "Web Development"})
                 domains.update_subdomain(renamed)
                 self.assertEqual(domains.get_subdomain("TECH", "WEB"), renamed)
+                self._check_application_withdrawal(db, user)
             finally:
                 table.delete()
+
+    def _check_application_withdrawal(self, db: Database, user: User) -> None:
+        """Exercise HTTP withdrawal and its conditional writes against DynamoDB."""
+        app = create_app()
+        settings = Settings(current_cycle=2027, enrollment_open=True, domain_selection_enabled=True)
+        app.dependency_overrides[get_database] = lambda: db
+        app.dependency_overrides[get_settings] = lambda: settings
+        app.dependency_overrides[get_current_user] = lambda: user
+        client = TestClient(app)
+        applications = ApplicationsRepository(db)
+        payload = {"domain": "TECH", "subdomain": "WEB"}
+
+        created = client.post("/application", json=payload)
+        self.assertEqual(created.status_code, 201, created.text)
+        application_id = created.json()["id"]
+        endpoint = f"/application/{application_id}"
+        snapshot = applications.get_application(user.id, 2027, application_id)
+        self.assertIsNotNone(snapshot)
+        response = client.delete(endpoint)
+        self.assertEqual(response.status_code, 204, response.text)
+        self.assertEqual(response.content, b"")
+        self.assertIsNone(applications.get_application(user.id, 2027, application_id))
+        self.assertEqual(applications.get_applications_by_domain(2027, "TECH", "WEB"), [])
+        self.assertEqual(client.delete(endpoint).status_code, 404)
+        with self.assertRaises(ConditionFailedError):
+            applications.mark_activity_started(user.id, 2027, application_id)
+
+        # Re-selection is allowed, but a subsequently started operation must
+        # defeat deletion even when the caller holds a pre-start snapshot.
+        self.assertEqual(client.post("/application", json=payload).status_code, 201)
+        snapshot = applications.get_application(user.id, 2027, application_id)
+        applications.mark_activity_started(user.id, 2027, application_id)
+        with self.assertRaises(ConditionFailedError):
+            applications.delete_unstarted_application(snapshot)
+        self.assertEqual(client.delete(endpoint).status_code, 409)
 
 
 if __name__ == "__main__":

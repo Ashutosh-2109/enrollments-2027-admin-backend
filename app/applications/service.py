@@ -8,7 +8,7 @@ from app.applications.schemas import (
 )
 from app.config import Settings
 from app.db import ConditionFailedError
-from app.db.models import Application, User
+from app.db.models import Application, ApplicationStatus, User
 from app.db.repository import (
     ApplicationsRepository, DomainsRepository,
 )
@@ -19,9 +19,11 @@ class ApplicationAccessDenied(Exception):
 
 
 class ApplicationConflict(Exception):
-    """The user already has an application for the selected subdomain."""
+    """An application is duplicated, finalized, or has round activity."""
 
 
+class ApplicationNotFound(Exception):
+    """The application is missing or is not owned by the current user."""
 
 
 class InvalidApplication(Exception):
@@ -77,3 +79,37 @@ def create_application(
             raise ApplicationConflict("application_already_exists") from exc
         raise
     return ApplicationOut.model_validate(saved)
+
+
+def withdraw_application(
+    user: User,
+    application_id: str,
+    settings: Settings,
+    applications: ApplicationsRepository,
+) -> None:
+    """Withdraw an owned, current-cycle application before any round activity.
+
+    Requires enrollment and domain selection to be open, an in-progress
+    application, and no start lock, attempts, responses, or results. Historical
+    applications are retained. A successful withdrawal deletes only the
+    application record, allowing a fresh selection during the open window.
+    """
+    application = applications.get_application(user.id, settings.current_cycle, application_id)
+    if application is None:
+        if any(app.id == application_id for app in applications.get_applications_from_user(user.id)):
+            raise ApplicationAccessDenied("inactive_cycle")
+        raise ApplicationNotFound("application_not_found")
+    if not settings.enrollment_open:
+        raise ApplicationAccessDenied("enrollment_closed")
+    if not settings.domain_selection_enabled:
+        raise ApplicationAccessDenied("domain_selection_disabled")
+    if application.status is not ApplicationStatus.IN_PROGRESS:
+        raise ApplicationConflict("application_not_in_progress")
+    if applications.has_round_activity(application):
+        raise ApplicationConflict("application_has_activity")
+    try:
+        applications.delete_unstarted_application(application)
+    except ConditionFailedError as exc:
+        if applications.get_application(user.id, application.cycle, application_id) is None:
+            raise ApplicationNotFound("application_not_found") from exc
+        raise ApplicationConflict("application_changed_or_started") from exc

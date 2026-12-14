@@ -1,11 +1,11 @@
 """Authenticated application selection routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.applications.schemas import ApplicationOut, CreateApplicationRequest
 from app.applications.service import (
-    ApplicationAccessDenied, ApplicationConflict, InvalidApplication,
-    create_application,
+    ApplicationAccessDenied, ApplicationConflict, ApplicationNotFound, InvalidApplication,
+    create_application, withdraw_application,
 )
 from app.auth.dependencies import get_current_user
 from app.config import Settings, get_settings
@@ -58,3 +58,34 @@ def create_application_endpoint(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail="database_unavailable") from exc
+
+
+@router.delete(
+    "/application/{application_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Withdraw my application",
+)
+def withdraw_application_endpoint(
+    application_id: str,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    applications: ApplicationsRepository = Depends(get_applications_repository),
+) -> Response:
+    """Withdraw before starting any round while enrollment and selection are open.
+
+    Returns 204 on success, 404 for a missing or unowned application, 403 for
+    an inactive cycle or closed window, and 409 for an application that has
+    progressed or changed concurrently. Existing round activity is retained.
+    """
+    try:
+        withdraw_application(user, application_id, settings, applications)
+    except ApplicationNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ApplicationAccessDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ApplicationConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail="database_unavailable") from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

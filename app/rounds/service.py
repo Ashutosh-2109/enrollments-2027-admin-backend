@@ -89,6 +89,21 @@ def _validate_application_and_round(
     return application, round_
 
 
+def _lock_withdrawal(
+    user: User,
+    application_id: str,
+    cycle: int,
+    applications: ApplicationsRepository,
+) -> None:
+    """Prevent a round write from proceeding after a concurrent withdrawal."""
+    try:
+        applications.mark_activity_started(user.id, cycle, application_id)
+    except ConditionFailedError as exc:
+        if applications.get_application(user.id, cycle, application_id) is None:
+            raise RoundResourceNotFound("application_not_found") from exc
+        raise RoundAccessDenied("application_not_in_progress") from exc
+
+
 def _compute_expires_at(
     started_at: datetime, questions: list[Question]
 ) -> datetime | None:
@@ -186,6 +201,8 @@ def start_attempt(
     if not pool:
         raise RoundResourceNotFound("no_questions_available")
 
+    _lock_withdrawal(user, application_id, cycle, applications)
+
     if round_id == 1:
         if attempts.get_attempt(cycle, round_id, application_id) is not None:
             raise RoundConflict("attempt_already_started")
@@ -276,6 +293,7 @@ def submit_response(
         created_at=now,
         last_modified_at=now,
     )
+    _lock_withdrawal(user, application_id, settings.current_cycle, applications)
     try:
         created = responses.create_response(record)
     except ConditionFailedError as exc:
