@@ -1,1 +1,1 @@
-"""Applicant application services."""
+"""Applicant application and dashboard services."""

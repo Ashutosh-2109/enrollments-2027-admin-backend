@@ -1,21 +1,23 @@
-"""Authenticated application selection routes."""
+"""Authenticated application selection and dashboard routes."""
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
-from app.applications.schemas import ApplicationOut, CreateApplicationRequest
+from app.applications.schemas import ApplicationOut, CreateApplicationRequest, DashboardResponse
 from app.applications.service import (
     ApplicationAccessDenied, ApplicationConflict, ApplicationNotFound, InvalidApplication,
-    create_application, withdraw_application,
+    create_application, get_dashboard, withdraw_application,
 )
 from app.auth.dependencies import get_current_user
 from app.config import Settings, get_settings
 from app.db import DatabaseError
 from app.db.models import User
 from app.db.repository import (
-    ApplicationsRepository, DomainsRepository,
+    ApplicationsRepository, AttemptsRepository, DomainsRepository,
+    ResultsRepository, RoundsRepository,
 )
 from app.dependencies import (
-    get_applications_repository, get_domains_repository,
+    get_applications_repository, get_attempts_repository, get_domains_repository,
+    get_results_repository, get_rounds_repository,
 )
 
 router = APIRouter(tags=["applications"])
@@ -89,3 +91,19 @@ def withdraw_application_endpoint(
     except DatabaseError as exc:
         raise HTTPException(status_code=503, detail="database_unavailable") from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/dashboard", response_model=DashboardResponse, summary="Get my application dashboard")
+def dashboard_endpoint(
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+    applications: ApplicationsRepository = Depends(get_applications_repository),
+    rounds: RoundsRepository = Depends(get_rounds_repository),
+    attempts: AttemptsRepository = Depends(get_attempts_repository),
+    results: ResultsRepository = Depends(get_results_repository),
+) -> DashboardResponse:
+    """Return owned applications with round status, attempt state, and published results."""
+    try:
+        return get_dashboard(user, settings, applications, rounds, attempts, results)
+    except DatabaseError as exc:
+        raise HTTPException(status_code=503, detail="database_unavailable") from exc

@@ -109,15 +109,38 @@ class ApplicationEndpointsTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual({a["id"] for a in response.json()}, {first.id, old.id})
 
+    def test_dashboard_hides_unpublished_results_and_drafts(self):
+        application = self.seed_application()
+        self.seed_application("other", "u2")
+        rounds = RoundsRepository(self.db)
+        for number, status in ((1, RoundStatus.CLOSED), (2, RoundStatus.ACTIVE), (3, RoundStatus.DRAFT)):
+            rounds.create_round(Round(cycle=2027, number=number, status=status,
+                                       created_at=NOW, last_modified_at=NOW))
+        ResultsRepository(self.db).create_result(RoundResult(
+            cycle=2027, round_number=1, application_id=application.id, score=9,
+            status=ResultStatus.QUALIFIED, created_at=NOW, last_modified_at=NOW,
+        ), "u1")
+        response = self.client.get("/dashboard")
+        self.assertEqual(response.status_code, 200, response.text)
+        entries = response.json()["applications"]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual([r["number"] for r in entries[0]["rounds"]], [1, 2])
+        self.assertIsNone(entries[0]["rounds"][0]["result"])
+        self.settings.published_rounds = "1"
+        first = self.client.get("/dashboard").json()["applications"][0]["rounds"][0]
+        self.assertEqual(first["state"], "qualified")
+        self.assertEqual(first["result"]["score"], 9)
 
     def test_authentication_required(self):
         self.app.dependency_overrides.pop(get_current_user)
         self.assertEqual(self.client.get("/application").status_code, 401)
+        self.assertEqual(self.client.get("/dashboard").status_code, 401)
         self.assertEqual(self.client.post("/application", json={"domain": "TECH", "subdomain": "WEB"}).status_code, 401)
 
     def test_database_failure_is_503(self):
         with patch.object(self.apps.__class__, "get_applications_from_user", side_effect=DatabaseError("offline")):
             self.assertEqual(self.client.get("/application").status_code, 503)
+            self.assertEqual(self.client.get("/dashboard").status_code, 503)
 
     def test_withdrawal_deletes_application_and_allows_reselection(self):
         payload = {"domain": "TECH", "subdomain": "WEB"}
@@ -127,6 +150,7 @@ class ApplicationEndpointsTests(unittest.TestCase):
         self.assertEqual(response.content, b"")
         self.assertIsNone(self.apps.get_application("u1", 2027, created["id"]))
         self.assertEqual(self.client.get("/application").json(), [])
+        self.assertEqual(self.client.get("/dashboard").json(), {"applications": []})
         self.assertEqual(self.client.delete(f"/application/{created['id']}").status_code, 404)
         self.assertEqual(self.client.post("/application", json=payload).status_code, 201)
 
