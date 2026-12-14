@@ -4,8 +4,16 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.db import Database
-from app.db.repository import UsersRepository
-from app.db.repository import DomainsRepository, ResultsRepository, RoundsRepository
+from app.db.repository import (
+    ApplicationsRepository,
+    AttemptsRepository,
+    DomainsRepository,
+    QuestionsRepository,
+    ResponsesRepository,
+    ResultsRepository,
+    RoundsRepository,
+    UsersRepository,
+)
 
 
 @lru_cache
@@ -44,3 +52,28 @@ def get_domains_repository(
     db: Annotated[Database, Depends(get_database)],
 ) -> DomainsRepository:
     return DomainsRepository(db)
+
+
+def get_applications_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> ApplicationsRepository:
+    return ApplicationsRepository(db)
+
+
+def get_questions_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> QuestionsRepository:
+    return QuestionsRepository(db)
+
+
+def get_responses_repository(
+    db: Annotated[Database, Depends(get_database)],
+    applications: Annotated[ApplicationsRepository, Depends(get_applications_repository)],
+) -> ResponsesRepository:
+    return ResponsesRepository(db, applications)
+
+
+def get_attempts_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> AttemptsRepository:
+    return AttemptsRepository(db)

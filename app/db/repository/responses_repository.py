@@ -1,7 +1,7 @@
 """Repository layer for response persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ..db import Database
 from ..models import Response
@@ -105,9 +105,8 @@ class ResponsesRepository:
                 )
         return responses
 
-    def save_response(self, response: Response) -> Response:
-        """Creates the response, or replaces the earlier answer to that question."""
-        item = {
+    def _to_item(self, response: Response) -> dict:
+        return {
             self.db.PK: self._pk(
                 response.cycle, response.round_number, response.application_id
             ),
@@ -116,6 +115,37 @@ class ResponsesRepository:
             "created_at": response.created_at,
             "last_modified_at": response.last_modified_at,
         }
-        self.db.put_item(item)
+
+    def create_response(self, response: Response) -> Response:
+        """Persist a new response without overwriting an existing answer."""
+        now = datetime.now(timezone.utc)
+        response.created_at = now
+        response.last_modified_at = now
+        self.db.put_item(self._to_item(response), overwrite=False)
+        return response
+
+    def update_response(
+        self,
+        cycle: int,
+        round_number: int,
+        application_id: str,
+        question_id: str,
+        response: str,
+    ) -> Response:
+        """Update an existing response while preserving its original creation timestamp."""
+        updated = self.db.update_item(
+            self._pk(cycle, round_number, application_id),
+            self._sk(question_id),
+            {
+                "response": response,
+                "last_modified_at": datetime.now(timezone.utc),
+            },
+            must_exist=True,
+        )
+        return self._from_item(updated, cycle, round_number, application_id)
+
+    def save_response(self, response: Response) -> Response:
+        """Creates the response, or replaces the earlier answer to that question."""
+        self.db.put_item(self._to_item(response))
 
         return response

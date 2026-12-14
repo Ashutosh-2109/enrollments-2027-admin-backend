@@ -112,14 +112,20 @@ def get_current_user(
     users: Annotated[UsersRepository, Depends(get_users_repository)],
 ) -> User:
     """
-    Return the registered user for a verified token
+    Return the fully onboarded user for a verified token
 
     Raises:
-        HTTPException: 403 with ``registration_required`` if the Firebase user
-            exists but has not completed onboarding yet.
+        HTTPException: 403 with ``not_listed`` if the user is not preloaded in
+            the database, or 403 with ``registration_required`` if onboarding
+            (``username`` and ``mobile_no``) has not been completed yet.
     """
     user = users.get_user(claims.uid)
     if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="not_listed",
+        )
+    if user.username is None or user.mobile_no is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="registration_required",

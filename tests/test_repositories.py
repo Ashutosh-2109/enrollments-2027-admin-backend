@@ -13,6 +13,7 @@ from app.db.models import (
     Response,
     ResultStatus,
     Round,
+    RoundAttempt,
     RoundResult,
     RoundStatus,
     Subdomain,
@@ -20,6 +21,7 @@ from app.db.models import (
 )
 from app.db.repository import (
     ApplicationsRepository,
+    AttemptsRepository,
     DomainsRepository,
     ResponsesRepository,
     ResultsRepository,
@@ -459,6 +461,31 @@ class UsersAndResponsesRepositoryTests(unittest.TestCase):
         )
         self.responses.save_response(response)
         self.assertEqual(self.responses.get_response(2027, 1, "a1", "q1"), response)
+
+        created = self.responses.create_response(
+            response.model_copy(update={"id": "q2", "response": "initial"})
+        )
+        with self.assertRaises(ConditionFailedError):
+            self.responses.create_response(created)
+        updated = self.responses.update_response(2027, 1, "a1", "q2", "edited")
+        self.assertEqual(updated.created_at, created.created_at)
+        self.assertEqual(updated.response, "edited")
+
+        attempts = AttemptsRepository(self.db)
+        attempt = RoundAttempt(
+            cycle=2027,
+            round_number=1,
+            application_id="a1",
+            question_ids=["q1", "q2"],
+            started_at=NOW,
+            expires_at=LATER,
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        attempts.create_attempt(attempt)
+        self.assertEqual(attempts.get_attempt(2027, 1, "a1"), attempt)
+        with self.assertRaises(ConditionFailedError):
+            attempts.create_attempt(attempt)
 
 
 if __name__ == "__main__":

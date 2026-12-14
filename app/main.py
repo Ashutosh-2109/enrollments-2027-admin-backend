@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.rounds import router as rounds_router
 from app.auth.firebase import init_firebase
 from app.config import get_settings
 
@@ -40,6 +41,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth_router)
+    app.include_router(rounds_router)
 
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:

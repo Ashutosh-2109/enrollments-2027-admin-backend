@@ -5,6 +5,7 @@ from .question import Question, QuestionType
 from .response import Response
 from .result import RoundResult, ResultStatus
 from .round import Round, RoundStatus
+from .attempt import RoundAttempt
 
 __all__ = [
     "User",
@@ -15,6 +16,7 @@ __all__ = [
     "Response",
     "RoundResult",
     "Round",
+    "RoundAttempt",
     "ApplicationStatus",
     "QuestionType",
     "ResultStatus",
