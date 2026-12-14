@@ -12,12 +12,36 @@ from app.api.health import router as health_router
 from app.api.rounds import router as rounds_router
 from app.auth.firebase import init_firebase
 from app.config import get_settings
+from app.db import Database
+from app.db.repository import ConfigRepository
+
+
+def _load_app_flags_from_db() -> None:
+    """Populate the ``Settings`` singleton from the ``APP_FLAGS`` DynamoDB row.
+
+    The row is assumed to always exist in production. Any failure (missing
+    table, unavailable DB, etc.) is swallowed so the application keeps running
+    on the ``.env`` defaults defined on ``Settings``.
+    """
+    try:
+        flags = ConfigRepository(Database()).get_app_flags()
+    except Exception:
+        return
+    if flags is None:
+        return
+    settings = get_settings()
+    settings.current_cycle = flags.current_cycle
+    settings.published_rounds = flags.published_rounds
+    settings.quiz_grace_seconds = flags.quiz_grace_seconds
+    settings.enrollment_open = flags.enrollment_open
+    settings.domain_selection_enabled = flags.domain_selection_enabled
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize Firebase Admin SDK on startup."""
     init_firebase()
+    _load_app_flags_from_db()
     yield
 
 

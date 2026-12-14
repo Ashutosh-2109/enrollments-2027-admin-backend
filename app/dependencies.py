@@ -7,6 +7,7 @@ from app.db import Database
 from app.db.repository import (
     ApplicationsRepository,
     AttemptsRepository,
+    ConfigRepository,
     DomainsRepository,
     QuestionsRepository,
     ResponsesRepository,
@@ -25,6 +26,15 @@ def get_database() -> Database:
     all repository classes
     """
     return Database()
+
+
+def get_config_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> ConfigRepository:
+    """
+    Provides a ConfigRepository bound to the shared Database instance
+    """
+    return ConfigRepository(db)
 
 
 def get_users_repository(
