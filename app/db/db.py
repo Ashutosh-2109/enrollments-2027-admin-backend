@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import boto3
 from boto3.dynamodb.conditions import Attr, ConditionBase, Key
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 
 class DatabaseError(Exception):
@@ -38,6 +38,13 @@ class Database:
             endpoint_url=os.getenv("DYNAMODB_ENDPOINT_URL"),
         )
         self.table = self.resource.Table(self.table_name)
+
+    def check_connection(self) -> None:
+        """Raise ``DatabaseError`` if the configured DynamoDB table is unreachable."""
+        try:
+            self.table.load()
+        except (BotoCoreError, ClientError) as e:
+            raise DatabaseError(str(e)) from e
 
     def get_item(self, pk: str, sk: str) -> Optional[dict]:
         """Retrieves a single item using its partition and sort key.

@@ -1,0 +1,22 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from app.api.config_schemas import HealthResponse
+from app.db import Database, DatabaseError
+from app.dependencies import get_database
+
+router = APIRouter(tags=["health"])
+
+
+@router.get("/health", response_model=HealthResponse, summary="Check service and database health")
+async def health(database: Database = Depends(get_database)) -> HealthResponse:
+    """Check service liveness and connectivity to the configured DynamoDB table."""
+    try:
+        database.check_connection()
+    except DatabaseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="database_unavailable",
+        ) from exc
+    return HealthResponse(status="ok", database="ok")
