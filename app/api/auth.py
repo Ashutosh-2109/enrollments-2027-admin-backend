@@ -95,7 +95,7 @@ async def register_endpoint(
     except RegistrationConflict as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=e.field,
+            detail=str(e),
         ) from e
 
     return LoginResponse(status="registered", user=result.user)

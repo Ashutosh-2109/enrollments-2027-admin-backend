@@ -24,6 +24,9 @@ LOCK_SK = "UNIQUE"
 
 class RegistrationConflict(Exception):
     """Raised when a unique registration field is already taken."""
+    def __init__(self, field: str) -> None:
+        super().__init__(field)
+        self.field = field
 
 @dataclass(frozen=True)
 class RegisterResult:
