@@ -24,7 +24,9 @@ from app.db.repository import (
     ResponsesRepository,
     ResultsRepository,
     RoundsRepository,
+    RoundQuestionConfigRepository,
 )
+from app.db.models.round_config import RoundQuestionConfig
 from app.rounds.schemas import (
     AttemptResponse,
     QuestionOut,
@@ -167,6 +169,28 @@ def _validate_submission_window_and_question(
     return question
 
 
+def _select_questions(
+    pool: list[Question],
+    mcq_count: int,
+    subjective_count: int,
+) -> list[Question]:
+    """Select N MCQ and M subjective questions from the subdomain pool.
+
+    Draws without replacement from each question type independently, so the
+    result always contains at most ``mcq_count`` MCQ questions and at most
+    ``subjective_count`` subjective questions.
+    """
+    mcq_pool = [q for q in pool if q.type is QuestionType.MCQ]
+    subjective_pool = [q for q in pool if q.type is QuestionType.SUBJECTIVE]
+
+    chosen_mcq = random.sample(mcq_pool, min(mcq_count, len(mcq_pool)))
+    chosen_subjective = random.sample(
+        subjective_pool, min(subjective_count, len(subjective_pool))
+    )
+
+    return chosen_mcq + chosen_subjective
+
+
 def start_attempt(
     user: User,
     application_id: str,
@@ -177,12 +201,18 @@ def start_attempt(
     questions: QuestionsRepository,
     attempts: AttemptsRepository,
     results: ResultsRepository,
+    round_configs: RoundQuestionConfigRepository,
 ) -> AttemptResponse:
     """Start an applicant's round attempt and return the assigned questions.
 
-    For round 1, draws up to 10 random questions from the subdomain pool and
-    enforces a single attempt using an atomic conditional write. For round 2+,
-    allows repeat calls to fetch the round questions.
+    Question composition is driven by the per (cycle, round, subdomain)
+    ``RoundQuestionConfig``: ``mcq_count`` MCQ and ``subjective_count``
+    subjective questions are drawn from the subdomain pool. When no config
+    exists, defaults to 10 MCQ and 0 subjective questions, preserving the
+    legacy round-1 behavior.
+
+    For round 1, enforces a single attempt using an atomic conditional write.
+    For round 2+, allows repeat calls to fetch the round questions.
     """
     cycle = settings.current_cycle
     application, _ = _validate_application_and_round(
@@ -201,13 +231,17 @@ def start_attempt(
     if not pool:
         raise RoundResourceNotFound("no_questions_available")
 
+    config = round_configs.get_config(cycle, round_id, application.subdomain_code)
+    mcq_count = config.mcq_count if config else R1_QUESTION_COUNT
+    subjective_count = config.subjective_count if config else 0
+
     _lock_withdrawal(user, application_id, cycle, applications)
 
     if round_id == 1:
         if attempts.get_attempt(cycle, round_id, application_id) is not None:
             raise RoundConflict("attempt_already_started")
 
-        chosen = random.sample(pool, min(R1_QUESTION_COUNT, len(pool)))
+        chosen = _select_questions(pool, mcq_count, subjective_count)
         now = datetime.now(timezone.utc)
         attempt = RoundAttempt(
             cycle=cycle,
@@ -227,13 +261,14 @@ def start_attempt(
         attempt = attempts.get_attempt(cycle, round_id, application_id)
         if attempt is None:
             now = datetime.now(timezone.utc)
+            chosen_for_creation = _select_questions(pool, mcq_count, subjective_count)
             candidate = RoundAttempt(
                 cycle=cycle,
                 round_number=round_id,
                 application_id=application_id,
-                question_ids=[q.id for q in pool],
+                question_ids=[q.id for q in chosen_for_creation],
                 started_at=now,
-                expires_at=_compute_expires_at(now, pool),
+                expires_at=_compute_expires_at(now, chosen_for_creation),
                 created_at=now,
                 last_modified_at=now,
             )

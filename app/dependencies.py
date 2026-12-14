@@ -13,6 +13,7 @@ from app.db.repository import (
     ResponsesRepository,
     ResultsRepository,
     RoundsRepository,
+    RoundQuestionConfigRepository,
     UsersRepository,
 )
 
@@ -74,6 +75,15 @@ def get_questions_repository(
     db: Annotated[Database, Depends(get_database)],
 ) -> QuestionsRepository:
     return QuestionsRepository(db)
+
+
+def get_round_config_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> RoundQuestionConfigRepository:
+    """
+    Provides a RoundQuestionConfigRepository bound to the shared Database instance
+    """
+    return RoundQuestionConfigRepository(db)
 
 
 def get_responses_repository(

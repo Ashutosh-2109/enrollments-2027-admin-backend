@@ -14,6 +14,7 @@ from app.db.repository import (
     ResponsesRepository,
     ResultsRepository,
     RoundsRepository,
+    RoundQuestionConfigRepository,
 )
 from app.dependencies import (
     get_applications_repository,
@@ -21,6 +22,7 @@ from app.dependencies import (
     get_questions_repository,
     get_responses_repository,
     get_results_repository,
+    get_round_config_repository,
     get_rounds_repository,
 )
 from app.rounds.schemas import (
@@ -71,6 +73,7 @@ async def attempt_endpoint(
     questions: QuestionsRepository = Depends(get_questions_repository),
     attempts: AttemptsRepository = Depends(get_attempts_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    round_configs: RoundQuestionConfigRepository = Depends(get_round_config_repository),
 ) -> AttemptResponse:
     """Start an applicant's attempt for a recruitment round and return questions.
 
@@ -118,6 +121,7 @@ async def attempt_endpoint(
             questions=questions,
             attempts=attempts,
             results=results,
+            round_configs=round_configs,
         )
     except (
         RoundResourceNotFound,

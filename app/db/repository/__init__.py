@@ -6,6 +6,7 @@ from .questions_repository import QuestionsRepository
 from .responses_repository import ResponsesRepository
 from .results_repository import ResultsRepository
 from .rounds_repository import RoundsRepository
+from .round_config_repository import RoundQuestionConfigRepository
 from .users_repository import UsersRepository
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "ResponsesRepository",
     "ResultsRepository",
     "RoundsRepository",
+    "RoundQuestionConfigRepository",
     "UsersRepository",
 ]
