@@ -373,12 +373,13 @@ class ApplicationsRepositoryTests(unittest.TestCase):
         )
 
         # Updating status keeps GSI1SK, GSI2PK, and GSI2SK in sync
+        created_ts = a1.created_at
         a1_accepted = self.repo.update_application_status(
             "u1", 2026, "001", ApplicationStatus.ACCEPTED
         )
         self.assertEqual(a1_accepted.status, ApplicationStatus.ACCEPTED)
-        self.assertEqual(a1_accepted.created_at, NOW)
-        self.assertNotEqual(a1_accepted.last_modified_at, NOW)
+        self.assertEqual(a1_accepted.created_at, created_ts)
+        self.assertGreaterEqual(a1_accepted.last_modified_at, created_ts)
         self.assertEqual(
             self.repo.get_applications_by_status(2026, ApplicationStatus.IN_PROGRESS),
             [],
@@ -418,12 +419,35 @@ class UsersAndResponsesRepositoryTests(unittest.TestCase):
             reg_no="25BCE2349",
             email="apte@example.com",
             mobile_no="9999999999",
-            firebase_uid="u1",
+            firebase_uid="fb_u1",
             created_at=NOW,
             last_modified_at=NOW,
         )
         self.users.create_user(user)
         self.assertEqual(self.users.get_user("u1"), user)
+        self.assertEqual(self.users.get_user_by_firebase_uid("fb_u1"), user)
+        self.assertIsNone(self.users.get_user_by_firebase_uid("missing"))
+        with self.assertRaises(ValueError):
+            self.users.get_user_by_firebase_uid("   ")
+
+        raw_u1 = self.db.items[("USER#u1", "PROFILE")]
+        self.assertEqual(raw_u1["GSI5PK"], "FIREBASE#fb_u1")
+        self.assertEqual(raw_u1["GSI5SK"], "PROFILE")
+
+        # Sparse GSI5: preloaded user without firebase_uid omits GSI5 keys
+        preloaded = User(
+            id="u2",
+            name="Preloaded",
+            reg_no="25BCE2350",
+            email="preloaded@example.com",
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        self.users.create_user(preloaded)
+        self.assertEqual(self.users.get_user("u2"), preloaded)
+        raw_u2 = self.db.items[("USER#u2", "PROFILE")]
+        self.assertNotIn("GSI5PK", raw_u2)
+        self.assertNotIn("GSI5SK", raw_u2)
 
         response = Response(
             id="q1",

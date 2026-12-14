@@ -22,12 +22,14 @@ from app.db.models import (
     RoundResult,
     RoundStatus,
     Subdomain,
+    User,
 )
 from app.db.repository import (
     ApplicationsRepository,
     DomainsRepository,
     ResultsRepository,
     RoundsRepository,
+    UsersRepository,
 )
 
 
@@ -66,6 +68,8 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                     {"AttributeName": "GSI3SK", "AttributeType": "S"},
                     {"AttributeName": "GSI4PK", "AttributeType": "S"},
                     {"AttributeName": "GSI4SK", "AttributeType": "S"},
+                    {"AttributeName": "GSI5PK", "AttributeType": "S"},
+                    {"AttributeName": "GSI5SK", "AttributeType": "S"},
                 ],
                 GlobalSecondaryIndexes=[
                     {
@@ -100,6 +104,14 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                         ],
                         "Projection": {"ProjectionType": "ALL"},
                     },
+                    {
+                        "IndexName": "GSI5",
+                        "KeySchema": [
+                            {"AttributeName": "GSI5PK", "KeyType": "HASH"},
+                            {"AttributeName": "GSI5SK", "KeyType": "RANGE"},
+                        ],
+                        "Projection": {"ProjectionType": "ALL"},
+                    },
                 ],
                 BillingMode="PAY_PER_REQUEST",
             )
@@ -110,10 +122,37 @@ class DynamoDBIntegrationTests(unittest.TestCase):
                 results = ResultsRepository(db)
                 domains = DomainsRepository(db)
                 applications = ApplicationsRepository(db)
+                users = UsersRepository(db)
                 now = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
                 with self.assertRaises(ValueError):
                     db.query("CYCLE#2027", consistent_read=True, index_name="GSI1")
+
+                user = User(
+                    id="user-1",
+                    username="apte",
+                    name="Apte",
+                    reg_no="25BCE2349",
+                    email="apte@example.com",
+                    mobile_no="9999999999",
+                    firebase_uid="fb-user-1",
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                preloaded_user = User(
+                    id="user-2",
+                    name="Preloaded",
+                    reg_no="25BCE2350",
+                    email="preloaded@example.com",
+                    created_at=now,
+                    last_modified_at=now,
+                )
+                users.create_user(user)
+                users.create_user(preloaded_user)
+                self.assertEqual(users.get_user("user-1"), user)
+                self.assertEqual(users.get_user_by_firebase_uid("fb-user-1"), user)
+                self.assertIsNone(users.get_user_by_firebase_uid("missing"))
+                self.assertEqual(users.get_user("user-2"), preloaded_user)
 
                 round_ = Round(
                     cycle=2027,

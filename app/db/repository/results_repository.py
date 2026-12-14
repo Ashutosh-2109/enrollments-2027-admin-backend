@@ -1,7 +1,7 @@
 """Persistence for per-application round results."""
 
 from __future__ import annotations
-
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
@@ -28,8 +28,9 @@ class ResultsRepository:
         ``RoundResult`` does not store ``user_id``, so callers pass ``user_id``
         to ``create_result()`` and ``update_result()`` to keep ``GSI3`` and
         ``GSI4`` keys populated without looking up the parent application.
-        Authorization and scoring belong to the service layer. Writes preserve
-        caller-supplied timestamps.
+        Authorization and scoring belong to the service layer. ``create_result()``
+        sets ``created_at`` and ``last_modified_at``, and ``update_result()``
+        refreshes ``last_modified_at``.
     """
 
     GSI3_NAME = "GSI3"
@@ -195,6 +196,9 @@ class ResultsRepository:
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
+        now = datetime.now(timezone.utc)
+        result.created_at = now
+        result.last_modified_at = now
         self.db.put_item(self._to_item(result, user_id), overwrite=False)
         return result
 
@@ -318,6 +322,8 @@ class ResultsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
+        result.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(
             self._to_item(result, user_id), condition=Attr(self.db.PK).exists()
         )

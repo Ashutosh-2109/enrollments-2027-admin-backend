@@ -1,7 +1,7 @@
 """Repository layer for question persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
@@ -92,6 +92,8 @@ class QuestionsRepository:
             ConditionFailedError: If the question already exists.
             DatabaseError: If the DynamoDB operation fails.
         """
+        question.created_at = datetime.now(timezone.utc)
+        question.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(self._to_item(question), overwrite=False)
         return question
 
@@ -102,5 +104,6 @@ class QuestionsRepository:
             ConditionFailedError: If the question does not exist.
             DatabaseError: If the DynamoDB operation fails.
         """
+        question.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(self._to_item(question), condition=Attr(self.db.PK).exists())
         return question

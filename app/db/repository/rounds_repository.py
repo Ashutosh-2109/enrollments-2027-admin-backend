@@ -1,7 +1,7 @@
 """Persistence for enrollment rounds."""
 
 from __future__ import annotations
-
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
@@ -120,6 +120,9 @@ class RoundsRepository:
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
+        round_.created_at = datetime.now(timezone.utc)
+        round_.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(self._to_item(round_), overwrite=False)
         return round_
 
@@ -199,6 +202,8 @@ class RoundsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
+        round_.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(
             self._to_item(round_), condition=Attr(self.db.PK).exists()
         )

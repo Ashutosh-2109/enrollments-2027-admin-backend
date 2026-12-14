@@ -1,10 +1,9 @@
 """Repository layer for user profile persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
-from typing import Any
 
-from boto3.dynamodb.conditions import Attr
+from datetime import datetime, timezone
+from typing import Any
 
 from ..db import Database
 from ..models import User
@@ -16,6 +15,8 @@ class UsersRepository:
     Uses the single-table item layout:
         - ``PK``: ``USER#<user_id>``
         - ``SK``: ``PROFILE``
+        - ``GSI5PK``: ``FIREBASE#<firebase_uid>`` (sparse; set when ``firebase_uid`` is present)
+        - ``GSI5SK``: ``PROFILE``
 
     Attributes:
         db: Shared ``Database`` wrapper instance provided via dependency injection.
@@ -23,6 +24,10 @@ class UsersRepository:
 
     PK_PREFIX = "USER#"
     PROFILE_SK = "PROFILE"
+    GSI5_NAME = "GSI5"
+    GSI5_PK = "GSI5PK"
+    GSI5_SK = "GSI5SK"
+    FIREBASE_PREFIX = "FIREBASE#"
 
     def __init__(self, db: Database) -> None:
         """Initialize the repository with a ``Database`` dependency.
@@ -36,9 +41,17 @@ class UsersRepository:
         """Build the DynamoDB partition key for a user ID."""
         return f"{self.PK_PREFIX}{user_id}"
 
+    @classmethod
+    def _gsi5_pk(cls, firebase_uid: str) -> str:
+        """Build the GSI5 partition key for a Firebase UID."""
+        clean_uid = firebase_uid.strip()
+        if not clean_uid:
+            raise ValueError("firebase_uid cannot be empty")
+        return f"{cls.FIREBASE_PREFIX}{clean_uid}"
+
     def _to_item(self, user: User) -> dict[str, Any]:
         """Convert a ``User`` model into a DynamoDB item dictionary."""
-        return {
+        item: dict[str, Any] = {
             self.db.PK: self._pk(user.id),
             self.db.SK: self.PROFILE_SK,
             "username": user.username,
@@ -50,6 +63,11 @@ class UsersRepository:
             "created_at": user.created_at,
             "last_modified_at": user.last_modified_at,
         }
+        # Sparse GSI5: omit string index keys when firebase_uid is None/empty so DynamoDB accepts preloaded users.
+        if user.firebase_uid:
+            item[self.GSI5_PK] = self._gsi5_pk(user.firebase_uid)
+            item[self.GSI5_SK] = self.PROFILE_SK
+        return item
 
     def _from_item(self, item: dict[str, Any]) -> User:
         """Convert a raw DynamoDB item dictionary into a validated ``User`` model.
@@ -70,12 +88,12 @@ class UsersRepository:
 
         return User(
             id=pk.removeprefix(self.PK_PREFIX),
-            username=item["username"],
+            username=item.get("username"),
             name=item["name"],
             reg_no=item["reg_no"],
             email=item["email"],
-            mobile_no=item["mobile_no"],
-            firebase_uid=item["firebase_uid"],
+            mobile_no=item.get("mobile_no"),
+            firebase_uid=item.get("firebase_uid"),
             created_at=item["created_at"],
             last_modified_at=item["last_modified_at"],
         )
@@ -96,6 +114,10 @@ class UsersRepository:
             ConditionFailedError: If a profile with the same ``user.id`` already exists.
             DatabaseError: If the DynamoDB ``PutItem`` operation fails.
         """
+        now = datetime.now(timezone.utc)
+        user.created_at = now
+        user.last_modified_at = now
+
         self.db.put_item(self._to_item(user), overwrite=False)
         return user
 
@@ -116,7 +138,7 @@ class UsersRepository:
         return self._from_item(item) if item is not None else None
 
     def get_user_by_firebase_uid(self, firebase_uid: str) -> User | None:
-        """Retrieve a user profile by its Firebase authentication UID.
+        """Retrieve a user profile by its Firebase authentication UID via ``GSI5``.
 
         Args:
             firebase_uid: Firebase UID associated with the user.
@@ -125,21 +147,13 @@ class UsersRepository:
             User | None: The matching ``User`` model, or ``None`` if not found.
 
         Raises:
-            DatabaseError: If the DynamoDB ``Scan`` operation fails.
-            ValueError: If the stored item has an invalid format.
-
-        Notes:
-            Temporarily performs a filtered table scan until a GSI on
-            ``firebase_uid`` is configured.
+            ValueError: If ``firebase_uid`` is empty or the stored item has an invalid format.
+            DatabaseError: If the DynamoDB ``Query`` operation fails.
         """
-        # TODO: Replace scan with a GSI query once GSI is configured.
-        # Filter both PK prefix and SK so only user profile items match in single-table scans.
-        items = self.db.scan(
-            filter_condition=(
-                Attr(self.db.PK).begins_with(self.PK_PREFIX)
-                & Attr(self.db.SK).eq(self.PROFILE_SK)
-                & Attr("firebase_uid").eq(firebase_uid)
-            ),
+        items = self.db.query(
+            self._gsi5_pk(firebase_uid),
+            sk_eq=self.PROFILE_SK,
             limit=1,
+            index_name=self.GSI5_NAME,
         )
         return self._from_item(items[0]) if items else None
