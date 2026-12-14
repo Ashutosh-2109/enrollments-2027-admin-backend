@@ -43,7 +43,7 @@ async def login_endpoint(
               the frontend onboarding form.
         401: Authentication failed due to an invalid or missing token.
         403: Authentication was successful, but the user does not satisfy
-            the application's access requirements.
+            the application's access requirements ("not_listed").
 
     """
     return login(claims, users)

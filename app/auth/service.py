@@ -17,8 +17,9 @@ from app.db import ConditionFailedError, Database, DatabaseError
 from app.db.models import User
 from app.db.repository import UsersRepository
 
+from fastapi import HTTPException, status
+
 USERNAME_LOCK_PREFIX = "UNIQUE#USERNAME#"
-REG_NO_LOCK_PREFIX = "UNIQUE#REGNO#"
 LOCK_SK = "UNIQUE"
 
 class RegistrationConflict(Exception):

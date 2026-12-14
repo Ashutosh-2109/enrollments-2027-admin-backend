@@ -146,7 +146,7 @@ class UsersRepository:
 
     def update_user(self, user_id: str, updates: dict[str, Any]) -> User:
         """Update fields on an existing pre-loaded profile."""
-        updates.last_modified_at = datetime.now(timezone.utc)
+        updates["last_modified_at"] = datetime.now(timezone.utc)
         self.db.update_item(
             self._pk(user_id),
             self.PROFILE_SK,
