@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-
+from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
@@ -174,6 +174,8 @@ class DomainsRepository:
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
+        domain.created_at = datetime.now(timezone.utc)
+        domain.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(self._to_domain_item(domain), overwrite=False)
         return domain
 
@@ -221,6 +223,7 @@ class DomainsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
+        domain.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(
             self._to_domain_item(domain), condition=Attr(self.db.PK).exists()
         )
@@ -239,6 +242,8 @@ class DomainsRepository:
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
+        subdomain.created_at = datetime.now(timezone.utc)
+        subdomain.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(self._to_subdomain_item(subdomain), overwrite=False)
         return subdomain
 
@@ -291,6 +296,7 @@ class DomainsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
+        subdomain.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(
             self._to_subdomain_item(subdomain),
             condition=Attr(self.db.PK).exists(),

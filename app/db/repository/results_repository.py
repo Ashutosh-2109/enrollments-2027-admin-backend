@@ -1,7 +1,7 @@
 """Persistence for per-application round results."""
 
 from __future__ import annotations
-
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
@@ -131,6 +131,9 @@ class ResultsRepository:
             ConditionFailedError: If the record already exists.
             DatabaseError: If a DynamoDB operation fails.
         """
+        result.created_at = datetime.now(timezone.utc) 
+        result.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(self._to_item(result), overwrite=False)
         return result
 
@@ -265,6 +268,8 @@ class ResultsRepository:
             ConditionFailedError: If the record does not exist.
             DatabaseError: If a DynamoDB operation fails.
         """
+        result.last_modified_at = datetime.now(timezone.utc)
+
         self.db.put_item(
             self._to_item(result), condition=Attr(self.db.PK).exists()
         )

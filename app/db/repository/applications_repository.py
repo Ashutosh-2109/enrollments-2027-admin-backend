@@ -1,7 +1,7 @@
 """Repository layer for application persistence in DynamoDB."""
 
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, ConditionBase
@@ -401,6 +401,8 @@ class ApplicationsRepository:
             cycle=cycle,
             domain_code=domain_code if domain_code is not None else "TECH",
             subdomain_code=subdomain_code if subdomain_code is not None else "CC",
+            created_at=datetime.now(timezone.utc),
+            last_modified_at=datetime.now(timezone.utc),
         )
         if domain_code is not None and not probe.domain_code:
             raise ValueError("domain_code cannot be empty")
@@ -416,6 +418,7 @@ class ApplicationsRepository:
             )
 
         updates: dict[str, Any] = {}
+        updates["last_modified_at"] = datetime.now(timezone.utc)
         if domain_code is not None:
             updates["domain"] = f"{self.DOMAIN_PREFIX}{probe.domain_code}"
         if subdomain_code is not None:
@@ -455,5 +458,5 @@ class ApplicationsRepository:
             user_id,
             cycle,
             application_id,
-            {"status": status_val},
+            {"status": status_val, "last_modified_at": datetime.now(timezone.utc)},
         )
