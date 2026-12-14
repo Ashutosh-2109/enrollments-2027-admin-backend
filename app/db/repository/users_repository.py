@@ -157,3 +157,15 @@ class UsersRepository:
             index_name=self.GSI5_NAME,
         )
         return self._from_item(items[0]) if items else None
+
+    def update_user(self, user_id: str, updates: dict[str, Any]) -> User:
+        """Update fields on an existing pre-loaded profile."""
+        updates["last_modified_at"] = datetime.now(timezone.utc)
+        self.db.update_item(
+            self._pk(user_id),
+            self.PROFILE_SK,
+            updates,
+            must_exist=True,
+        )
+        return self.get_user(user_id)
+

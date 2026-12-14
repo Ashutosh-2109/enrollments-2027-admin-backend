@@ -513,6 +513,57 @@ class Database:
             kwargs["ConditionExpression"] = condition
         self.run_write(self.table.delete_item, kwargs)
 
+    def acquire_lock(self, pk: str, sk: str, item: str) -> tuple[bool, bool]:
+        """Try to reserve a unique value with a conditional put
+
+        Args:
+            pk: Partition key of the item to delete
+            sk: Sort key of the item to delete
+            item: The item for which lock is being acquired
+
+        Returns:
+            (acquired, created_by_this_call): ``acquired`` is True if this item
+            owns the lock (newly created or already owned); ``created_by_this_call``
+            is True only when this call wrote the lock item.
+        """
+        try:
+            self.put_item(
+                {
+                    self.PK: pk,
+                    self.SK: sk,
+                    "item": item,
+                    "created_at": datetime.now(timezone.utc),
+                },
+                overwrite=False,
+            )
+            return True, True
+        except ConditionFailedError:
+            existing = self.get_item(pk, sk)
+            if existing is not None and existing.get("item") == item:
+                return True, False
+            return False, False
+
+    def release_lock(self, pk: str, sk: str, item: str) -> None:
+        """Best-effort removal of a lock created by a failed operation
+
+            Args:
+                pk: Partition key of the item to delete
+                sk: Sort key of the item to delete
+                item: The item for which lock is being removed 
+
+            Returns:
+                None
+            """
+        try:
+            self.delete_item(
+                pk,
+                sk,
+                condition=Attr("item").eq(item),
+            )
+        except ConditionFailedError:
+            pass
+
+
     @staticmethod
     def to_dynamo(value: Any) -> Any:
         """Convert python values into DynamoDB-compatible values.
