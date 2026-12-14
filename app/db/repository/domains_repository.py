@@ -14,9 +14,10 @@ class DomainsRepository:
     """Repository for managing ``Domain`` and ``Subdomain`` catalog records.
 
     Uses the single-table item layout:
-        - ``PK``: ``DOMAINS``
-        - Domain ``SK``: ``DOMAIN#<code>``
-        - Subdomain ``SK``: ``SUBDOMAIN#<domain_code>#<code>``
+        - Domain ``PK``: ``DOMAIN#<code>``
+        - Domain ``SK``: ``SELF``
+        - Subdomain ``PK``: ``DOMAIN#<domain_code>``
+        - Subdomain ``SK``: ``SUBDOMAIN#<code>``
 
     Attributes:
         db: Shared ``Database`` wrapper provided via dependency injection.
@@ -28,7 +29,22 @@ class DomainsRepository:
         Writes preserve caller-supplied timestamps.
     """
 
-    PK = "DOMAINS"
+    @staticmethod
+    def _domain_pk(code: str) -> str:
+        """Build the partition key for a domain catalog record.
+
+        Args:
+            code: Domain code without a key prefix.
+
+        Returns:
+            str: Formatted DynamoDB partition key.
+
+        Raises:
+            ValueError: If the code is empty.
+        """
+        if not code:
+            raise ValueError("domain code cannot be empty")
+        return f"DOMAIN#{code}"
 
     def __init__(self, db: Database) -> None:
         """Initialize the repository with a shared Database dependency.
@@ -53,7 +69,7 @@ class DomainsRepository:
         """
         if not code:
             raise ValueError("domain code cannot be empty")
-        return f"DOMAIN#{code}"
+        return "SELF"
 
     @staticmethod
     def _subdomain_sk(domain_code: str, code: str) -> str:
@@ -71,7 +87,7 @@ class DomainsRepository:
         """
         if not domain_code or not code:
             raise ValueError("domain and subdomain codes cannot be empty")
-        return f"SUBDOMAIN#{domain_code}#{code}"
+        return f"SUBDOMAIN#{code}"
 
     def _to_domain_item(self, domain: Domain) -> dict[str, Any]:
         """Convert a domain into an item dictionary.
@@ -83,7 +99,7 @@ class DomainsRepository:
             dict[str, Any]: Item attributes; Database performs DynamoDB value serialization.
         """
         return {
-            self.db.PK: self.PK,
+            self.db.PK: self._domain_pk(domain.code),
             self.db.SK: self._domain_sk(domain.code),
             "name": domain.name,
             "desc": domain.desc,
@@ -101,7 +117,7 @@ class DomainsRepository:
             dict[str, Any]: Item attributes; Database performs DynamoDB value serialization.
         """
         return {
-            self.db.PK: self.PK,
+            self.db.PK: self._domain_pk(subdomain.domain_code),
             self.db.SK: self._subdomain_sk(subdomain.domain_code, subdomain.code),
             "name": subdomain.name,
             "desc": subdomain.desc,
@@ -124,10 +140,16 @@ class DomainsRepository:
         """
         item = self.db.from_dynamo(item)
         sk = item[self.db.SK]
-        if item[self.db.PK] != self.PK or not isinstance(sk, str) or not sk.startswith("DOMAIN#"):
+        pk = item[self.db.PK]
+        if (
+            not isinstance(pk, str)
+            or not pk.startswith("DOMAIN#")
+            or not isinstance(sk, str)
+            or sk != "SELF"
+        ):
             raise ValueError(f"Invalid domain item key: {item!r}")
         return Domain(
-            code=sk.removeprefix("DOMAIN#"),
+            code=pk.removeprefix("DOMAIN#"),
             name=item["name"],
             desc=item.get("desc", ""),
             created_at=item["created_at"],
@@ -149,9 +171,16 @@ class DomainsRepository:
         """
         item = self.db.from_dynamo(item)
         sk = item[self.db.SK]
-        if item[self.db.PK] != self.PK or not isinstance(sk, str) or not sk.startswith("SUBDOMAIN#"):
+        pk = item[self.db.PK]
+        if (
+            not isinstance(pk, str)
+            or not pk.startswith("DOMAIN#")
+            or not isinstance(sk, str)
+            or not sk.startswith("SUBDOMAIN#")
+        ):
             raise ValueError(f"Invalid subdomain item key: {item!r}")
-        domain_code, code = sk.removeprefix("SUBDOMAIN#").split("#", 1)
+        domain_code = pk.removeprefix("DOMAIN#")
+        code = sk.removeprefix("SUBDOMAIN#")
         return Subdomain(
             domain_code=domain_code,
             code=code,
@@ -193,7 +222,7 @@ class DomainsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        item = self.db.get_item(self.PK, self._domain_sk(code))
+        item = self.db.get_item(self._domain_pk(code), self._domain_sk(code))
         return self._from_domain_item(item) if item is not None else None
 
     def get_domains(self) -> list[Domain]:
@@ -207,7 +236,10 @@ class DomainsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        items = self.db.query(self.PK, sk_begins_with="DOMAIN#")
+        items = self.db.scan(
+            filter_condition=Attr(self.db.PK).begins_with("DOMAIN#")
+            & Attr(self.db.SK).eq("SELF")
+        )
         return [self._from_domain_item(item) for item in items]
 
     def update_domain(self, domain: Domain) -> Domain:
@@ -262,7 +294,7 @@ class DomainsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        item = self.db.get_item(self.PK, self._subdomain_sk(domain_code, code))
+        item = self.db.get_item(self._domain_pk(domain_code), self._subdomain_sk(domain_code, code))
         return self._from_subdomain_item(item) if item is not None else None
 
     def get_subdomains(self, domain_code: str | None = None) -> list[Subdomain]:
@@ -279,8 +311,13 @@ class DomainsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        prefix = "SUBDOMAIN#" if domain_code is None else f"SUBDOMAIN#{domain_code}#"
-        items = self.db.query(self.PK, sk_begins_with=prefix)
+        if domain_code is not None:
+            items = self.db.query(self._domain_pk(domain_code), sk_begins_with="SUBDOMAIN#")
+            return [self._from_subdomain_item(item) for item in items]
+        items = self.db.scan(
+            filter_condition=Attr(self.db.PK).begins_with("DOMAIN#")
+            & Attr(self.db.SK).begins_with("SUBDOMAIN#")
+        )
         return [self._from_subdomain_item(item) for item in items]
 
     def update_subdomain(self, subdomain: Subdomain) -> Subdomain:
