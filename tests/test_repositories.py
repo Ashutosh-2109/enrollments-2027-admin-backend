@@ -373,13 +373,12 @@ class ApplicationsRepositoryTests(unittest.TestCase):
         )
 
         # Updating status keeps GSI1SK, GSI2PK, and GSI2SK in sync
-        created_ts = a1.created_at
         a1_accepted = self.repo.update_application_status(
             "u1", 2026, "001", ApplicationStatus.ACCEPTED
         )
         self.assertEqual(a1_accepted.status, ApplicationStatus.ACCEPTED)
-        self.assertEqual(a1_accepted.created_at, created_ts)
-        self.assertGreaterEqual(a1_accepted.last_modified_at, created_ts)
+        self.assertEqual(a1_accepted.created_at, NOW)
+        self.assertNotEqual(a1_accepted.last_modified_at, NOW)
         self.assertEqual(
             self.repo.get_applications_by_status(2026, ApplicationStatus.IN_PROGRESS),
             [],

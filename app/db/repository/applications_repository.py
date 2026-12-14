@@ -269,9 +269,6 @@ class ApplicationsRepository:
             ConditionFailedError: If an application with the same key already exists.
             DatabaseError: If DynamoDB operations fail.
         """
-        now = datetime.now(timezone.utc)
-        application.created_at = now
-        application.last_modified_at = now
         self._ensure_unique_subdomain(
             application.user_id,
             application.cycle,
