@@ -97,61 +97,29 @@ def register_user(
         HTTPException: 409 if username or reg_no is taken; the API layer maps
         ``RegistrationConflict`` to the appropriate error response.
     """
-    existing = users.get_user(claims.uid)
-    if existing is not None:
-        return RegisterResult(user=existing, created=False)
+    user = users.get_user(claims.uid)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="user_not_found",
+        )
 
-    db = users.db
-    created_locks: list[str] = []
-    keep_locks = False
+    if user.username is not None and user.mobile_no is not None:
+        return RegisterResult(user=user, created=False)
 
-    try:
-        username_lock = f"{USERNAME_LOCK_PREFIX}{payload.username}"
-        acquired, created = db.acquire_lock(username_lock, LOCK_SK, claims.uid)
-        if created:
-            created_locks.append(username_lock)
-        if not acquired:
+    if payload.username != (user.username or ""):
+        existing = users.get_user_by_username(payload.username)
+        if existing is not None and existing.id != user.id:
             raise RegistrationConflict("username_taken")
 
-        reg_no_lock = f"{REG_NO_LOCK_PREFIX}{payload.reg_no}"
-        acquired, created = db.acquire_lock(reg_no_lock, LOCK_SK, claims.uid)
-        if created:
-            created_locks.append(reg_no_lock)
-        if not acquired:
-            raise RegistrationConflict("reg_no_taken")
+    now = datetime.now(timezone.utc)
+    updates: dict[str, object] = {
+        "username": payload.username,
+        "mobile_no": payload.mobile_no,
+        "last_modified_at": datetime.now(timezone.utc),
+    }
+    if payload.name is not None:
+        updates["name"] = payload.name
 
-        now = datetime.now(timezone.utc)
-        name = (
-            (payload.name or claims.name or "").strip()
-            or claims.email.split("@", 1)[0]
-        )
-
-        user = User(
-            id=claims.uid,
-            username=payload.username,
-            name=name,
-            reg_no=payload.reg_no,
-            email=claims.email,
-            mobile_no=payload.mobile_no,
-            firebase_uid=claims.uid,
-            created_at=now,
-            last_modified_at=now,
-        )
-
-        users.create_user(user)
-        keep_locks = True
-        return RegisterResult(user=user, created=True)
-
-    except ConditionFailedError as e:
-        existing = users.get_user(claims.uid)
-        if existing is not None:
-            keep_locks = True
-            return RegisterResult(user=existing, created=False)
-
-        raise RegistrationConflict("already_registered") from e
-
-    finally:
-        if not keep_locks:
-            for lock_pk in created_locks:
-                db.release_lock(lock_pk, LOCK_SK, claims.uid)
-
+    updated = users.update_user(user.id, updates)
+    return RegisterResult(user=updated, created=True)
