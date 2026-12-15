@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.api.admin_questions import router as questions_router
 from app.api.admin_results import router as results_router
 from app.api.admin_rounds import router as rounds_router
+from app.api.admin_domains import router as domains_router
 from app.auth.dependencies import FirebaseClaims, get_token_claims
 from app.config import Settings, get_settings
 from app.db import ConditionFailedError, Database
@@ -72,7 +73,7 @@ class AdminEndpointsTestCase(unittest.TestCase):
         self.db = ConditionalDatabase()
         self.uid = "admin1"
         app = FastAPI()
-        for router in (rounds_router, questions_router, results_router):
+        for router in (rounds_router, domains_router, questions_router, results_router):
             app.include_router(router)
         app.dependency_overrides[get_database] = lambda: self.db
         app.dependency_overrides[get_settings] = lambda: Settings(
@@ -180,7 +181,7 @@ class AdminAccessTests(AdminEndpointsTestCase):
             for path, operations in self.app.openapi()["paths"].items()
             for method in operations
         ]
-        self.assertEqual(len(calls), 14)
+        self.assertEqual(len(calls), 23)
         self.uid = "stranger"
         for method, path in calls:
             with self.subTest(method=method, path=path):
@@ -192,6 +193,132 @@ class AdminAccessTests(AdminEndpointsTestCase):
             with self.subTest(method=method, path=path, token=None):
                 response = self.client.request(method, path)
                 self.check(response, 401, "missing_token")
+
+
+class AdminDomainTests(AdminEndpointsTestCase):
+    def test_list_create_get_and_update_domains(self):
+        listed = self.check(self.client.get("/admin/domains"), 200)
+        self.assertEqual([domain["code"] for domain in listed], ["TECH"])
+        self.assertEqual(
+            [subdomain["code"] for subdomain in listed[0]["subdomains"]],
+            ["CC", "WEB"],
+        )
+
+        created = self.check(
+            self.client.post(
+                "/admin/domain",
+                json={"code": "DESIGN", "name": "Design", "desc": "Visual"},
+            ),
+            201,
+        )
+        self.assertEqual(created["code"], "DESIGN")
+        self.assertTrue(created["created_at"])
+        self.assertTrue(created["last_modified_at"])
+        self.check(
+            self.client.post(
+                "/admin/domain", json={"code": "DESIGN", "name": "Duplicate"}
+            ),
+            409,
+            "domain_already_exists",
+        )
+
+        fetched = self.check(self.client.get("/admin/domain/DESIGN"), 200)
+        self.assertEqual(fetched["code"], "DESIGN")
+        self.assertEqual(fetched["subdomains"], [])
+        updated = self.check(
+            self.client.put(
+                "/admin/domain/DESIGN", json={"name": "Product Design", "desc": "UX"}
+            ),
+            200,
+        )
+        self.assertEqual(updated["name"], "Product Design")
+        self.assertEqual(updated["created_at"], created["created_at"])
+        self.assertNotEqual(updated["last_modified_at"], created["last_modified_at"])
+        self.check(self.client.delete("/admin/domain/DESIGN"), 204)
+        self.check(self.client.get("/admin/domain/DESIGN"), 404, "domain_not_found")
+
+    def test_subdomain_crud_and_domain_delete_requires_no_children(self):
+        created = self.check(
+            self.client.post(
+                "/admin/domain/TECH/subdomain/AI", json={"name": "AI", "desc": "ML"}
+            ),
+            201,
+        )
+        self.assertEqual(
+            (created["domain_code"], created["code"]), ("TECH", "AI")
+        )
+        self.check(
+            self.client.post(
+                "/admin/domain/TECH/subdomain/AI", json={"name": "Duplicate"}
+            ),
+            409,
+            "subdomain_already_exists",
+        )
+        self.check(self.client.delete("/admin/domain/TECH"), 409, "domain_has_subdomains")
+        self.assertEqual(
+            self.check(self.client.get("/admin/domain/TECH"), 200)["subdomains"][-1]["code"],
+            "WEB",
+        )
+        self.assertEqual(
+            self.check(self.client.get("/admin/domain/TECH/subdomain/AI"), 200), created
+        )
+
+        updated = self.check(
+            self.client.put(
+                "/admin/domain/TECH/subdomain/AI",
+                json={"name": "Artificial Intelligence", "desc": "Updated"},
+            ),
+            200,
+        )
+        self.assertEqual(updated["name"], "Artificial Intelligence")
+        self.assertEqual(updated["created_at"], created["created_at"])
+
+        self.check(self.client.delete("/admin/domain/TECH/subdomain/AI"), 204)
+        self.check(self.client.get("/admin/domain/TECH/subdomain/AI"), 404, "subdomain_not_found")
+        self.check(
+            self.client.post(
+                "/admin/domain/DESIGN/subdomain/UX", json={"name": "User Experience"}
+            ),
+            404,
+            "domain_not_found",
+        )
+
+    def test_domain_and_subdomain_not_found_and_payload_validation(self):
+        self.check(self.client.get("/admin/domain/MISSING"), 404, "domain_not_found")
+        self.check(
+            self.client.put("/admin/domain/MISSING", json={"name": "Missing"}),
+            404,
+            "domain_not_found",
+        )
+        self.check(self.client.delete("/admin/domain/MISSING"), 404, "domain_not_found")
+        self.check(
+            self.client.get("/admin/domain/TECH/subdomain/MISSING"),
+            404,
+            "subdomain_not_found",
+        )
+        self.check(
+            self.client.put(
+                "/admin/domain/TECH/subdomain/MISSING", json={"name": "Missing"}
+            ),
+            404,
+            "subdomain_not_found",
+        )
+        self.check(
+            self.client.delete("/admin/domain/TECH/subdomain/MISSING"),
+            404,
+            "subdomain_not_found",
+        )
+        self.check(
+            self.client.post("/admin/domain", json={"code": "BAD#CODE", "name": "Bad"}),
+            422,
+        )
+        self.check(self.client.post("/admin/domain", json={"code": "TECH"}), 422)
+        self.check(
+            self.client.post(
+                "/admin/domain/TECH/subdomain/AI", json={"name": "   "}
+            ),
+            422,
+        )
 
 
 class AdminRoundTests(AdminEndpointsTestCase):

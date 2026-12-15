@@ -14,6 +14,53 @@ class _Payload(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
 
+class DomainWrite(_Payload):
+    """Fields editable when creating or replacing a domain."""
+
+    code: str = Field(min_length=1, pattern=r"^[^#]+$")
+    name: str = Field(min_length=1)
+    desc: str = ""
+
+
+class DomainUpdate(_Payload):
+    """Fields editable when replacing a domain; its code is fixed by the URL."""
+
+    name: str = Field(min_length=1)
+    desc: str = ""
+
+
+class SubdomainWrite(_Payload):
+    """Fields editable when creating or replacing a subdomain."""
+
+    name: str = Field(min_length=1)
+    desc: str = ""
+
+
+class DomainOut(BaseModel):
+    code: str
+    name: str
+    desc: str
+    created_at: datetime
+    last_modified_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SubdomainOut(BaseModel):
+    domain_code: str
+    code: str
+    name: str
+    desc: str
+    created_at: datetime
+    last_modified_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DomainDetailOut(DomainOut):
+    subdomains: list[SubdomainOut]
+
+
 class RoundUpdate(_Payload):
     """Payload for ``PUT /admin/round/{id}``."""
 
