@@ -476,9 +476,10 @@ class Database:
         names, values, parts = {}, {}, []
 
         for i, (field, val) in enumerate(updates.items()):
+            # boto3 names condition placeholders #n0 and :v0, so avoid both here.
             names[f"#f{i}"] = field
-            values[f":v{i}"] = self.to_dynamo(val)
-            parts.append(f"#f{i} = :v{i}")
+            values[f":f{i}"] = self.to_dynamo(val)
+            parts.append(f"#f{i} = :f{i}")
 
         kwargs: dict[str, Any] = {
             "Key": {self.PK: pk, self.SK: sk},
