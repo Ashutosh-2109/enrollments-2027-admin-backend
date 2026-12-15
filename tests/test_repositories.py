@@ -85,6 +85,8 @@ class MemoryDatabase:
         return self.from_dynamo(current)
 
     def scan(self, filter_condition=None, limit=None):
+        if limit is not None and limit < 0:
+            raise ValueError("limit should be a positive number")
         decoded = self.from_dynamo(list(self.items.values()))
         if filter_condition is not None:
             decoded = [
