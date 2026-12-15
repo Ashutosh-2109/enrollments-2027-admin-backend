@@ -10,10 +10,12 @@ class ResultStatus(StrEnum):
     Represents the status of the result
 
     Values:
+        PENDING: The score is recorded but no cutoff has been applied to it yet
         QUALIFIED: The user has qualified the round
         DISQUALIFIED: The user has been disqualified from the round
     """
 
+    PENDING = "pending"
     QUALIFIED = "qualified"
     DISQUALIFIED = "disqualified"
 
@@ -31,7 +33,7 @@ class RoundResult(BaseModel):
         score: Numerical score achieved by the student.
             Must be greater than or equal to zero.
         status: Qualification outcome represented by ResultStatus.
-            Can be QUALIFIED or DISQUALIFIED.
+            Can be PENDING, QUALIFIED or DISQUALIFIED.
         created_at: Timestamp of which the object was created.
         last_modified_at: Timestamp of which the object was last modified at.
     """

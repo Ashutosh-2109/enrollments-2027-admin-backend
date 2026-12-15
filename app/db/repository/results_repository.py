@@ -7,7 +7,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
-from ..models import RoundResult
+from ..models import ResultStatus, RoundResult
 
 
 class ResultsRepository:
@@ -328,3 +328,50 @@ class ResultsRepository:
             self._to_item(result, user_id), condition=Attr(self.db.PK).exists()
         )
         return result
+
+    def get_latest_results_for_round(
+        self, cycle: int, round_number: int
+    ) -> list[RoundResult]:
+        """Retrieve round results with a strongly consistent base-table read.
+
+        Unlike ``get_results_for_round()``, this does not go through ``GSI4``,
+        so a score written just before the call is never missed. Results are
+        ordered by application ID, not by score.
+
+        Args:
+            cycle: Enrollment cycle year.
+            round_number: Round number, starting at 1.
+
+        Returns:
+            list[RoundResult]: Matching models, or an empty list when none exist.
+
+        Raises:
+            DatabaseError: If a DynamoDB operation fails.
+        """
+        items = self.db.query(
+            self._pk(cycle, round_number),
+            sk_begins_with="RESULT#",
+            consistent_read=True,
+        )
+        return [self._from_item(item) for item in items]
+
+    def update_result_status(self, result: RoundResult, status: ResultStatus) -> None:
+        """Set the status of a result, provided its score has not changed.
+
+        No GSI key contains the status, so ``user_id`` is not needed here.
+
+        Args:
+            result: Result snapshot on which the status decision was based.
+            status: New qualification status.
+
+        Raises:
+            ConditionFailedError: If the result is missing or its score changed
+                after ``result`` was read.
+            DatabaseError: If a DynamoDB operation fails.
+        """
+        self.db.update_item(
+            self._pk(result.cycle, result.round_number),
+            self._sk(result.application_id),
+            {"status": status.value, "last_modified_at": datetime.now(timezone.utc)},
+            condition=Attr("score").eq(self.db.to_dynamo(result.score)),
+        )

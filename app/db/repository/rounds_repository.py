@@ -208,3 +208,20 @@ class RoundsRepository:
             self._to_item(round_), condition=Attr(self.db.PK).exists()
         )
         return round_
+
+    def delete_round(self, cycle: int, number: int) -> None:
+        """Delete a round, provided it is still a draft.
+
+        Args:
+            cycle: Enrollment cycle year.
+            number: Round number, starting at 1.
+
+        Raises:
+            ConditionFailedError: If the round is missing or no longer a draft.
+            DatabaseError: If a DynamoDB operation fails.
+        """
+        self.db.delete_item(
+            self._pk(cycle),
+            self._sk(number),
+            condition=Attr("status").eq(RoundStatus.DRAFT.value),
+        )

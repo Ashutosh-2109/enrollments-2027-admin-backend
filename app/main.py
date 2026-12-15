@@ -5,6 +5,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.admin_questions import router as admin_questions_router
+from app.api.admin_results import router as admin_results_router
+from app.api.admin_rounds import router as admin_rounds_router
 from app.api.auth import router as auth_router
 from app.api.applications import router as applications_router
 from app.api.config import router as config_router
@@ -66,6 +69,9 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth_router)
+    app.include_router(admin_rounds_router)
+    app.include_router(admin_questions_router)
+    app.include_router(admin_results_router)
     app.include_router(applications_router)
     app.include_router(rounds_router)
     app.include_router(config_router)
