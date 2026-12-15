@@ -328,6 +328,94 @@ class ApplicationsRepository:
         )
         return [self._from_item(item) for item in items]
 
+    def mark_activity_started(self, user_id: str, cycle: int, application_id: str) -> None:
+        """Permanently lock withdrawal before a round operation writes activity.
+
+        The conditional update competes with withdrawal's conditional delete
+        on the same application record. If withdrawal wins, this update cannot
+        recreate the application or allow the round operation to proceed.
+
+        Raises:
+            ConditionFailedError: If the application is missing or no longer
+                in progress.
+            DatabaseError: If the DynamoDB update fails.
+        """
+        self.db.update_item(
+            self._pk(user_id),
+            self._sk(cycle, application_id),
+            {"withdrawal_locked": True},
+            must_exist=True,
+            condition=Attr("status").eq(ApplicationStatus.IN_PROGRESS.value),
+        )
+
+    def has_round_activity(self, application: Application) -> bool:
+        """Check base-table records for activity that prohibits withdrawal.
+
+        Checks all configured rounds, including draft and closed rounds.
+        Strongly consistent queries avoid relying on GSI propagation or the
+        public results publication flag. Round records must remain configured
+        while their activity records are retained.
+
+        Returns:
+            bool: Whether a start lock, attempt, response, or result exists.
+
+        Raises:
+            DatabaseError: If a DynamoDB query fails.
+        """
+        records = self.db.query(
+            self._pk(application.user_id),
+            sk_eq=self._sk(application.cycle, application.id),
+            consistent_read=True,
+        )
+        if records and records[0].get("withdrawal_locked"):
+            return True
+        rounds = self.db.query(
+            f"CYCLE#{application.cycle}",
+            sk_begins_with="ROUND#",
+            consistent_read=True,
+        )
+        for round_item in rounds:
+            number = int(round_item[self.db.SK].removeprefix("ROUND#"))
+            round_pk = f"CYCLE#{application.cycle}#ROUND#{number:02d}"
+            # This partition contains ATTEMPT and RESPONSE#<question_id> items.
+            if self.db.query(
+                f"{round_pk}#APPL#{application.id}", limit=1, consistent_read=True
+            ):
+                return True
+            if self.db.query(
+                round_pk,
+                sk_eq=f"RESULT#{application.id}",
+                consistent_read=True,
+            ):
+                return True
+        return False
+
+    def delete_unstarted_application(self, application: Application) -> None:
+        """Delete a previously checked application, provided it is unchanged.
+
+        The service must check the selection window and existing round activity
+        first. The condition rejects a concurrent status change, edit, or round
+        start. Deleting the base item also removes its application GSI entries.
+
+        Args:
+            application: Owned application snapshot checked by the service.
+
+        Raises:
+            ConditionFailedError: If the record was removed, changed, finalized,
+                or locked by a concurrent round operation.
+            DatabaseError: If the DynamoDB delete fails.
+        """
+        self.db.delete_item(
+            self._pk(application.user_id),
+            self._sk(application.cycle, application.id),
+            condition=(
+                Attr("status").eq(ApplicationStatus.IN_PROGRESS.value)
+                & Attr("withdrawal_locked").not_exists()
+                & Attr("created_at").eq(self.db.to_dynamo(application.created_at))
+                & Attr("last_modified_at").eq(self.db.to_dynamo(application.last_modified_at))
+            ),
+        )
+
     def get_applications_by_cycle(self, cycle: int) -> list[Application]:
         """Retrieve all applications in a given enrollment cycle via ``GSI1`` (Access Pattern AAP2).
 
