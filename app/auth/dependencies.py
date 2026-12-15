@@ -13,9 +13,9 @@ from app.auth.firebase import (
     verify_id_token,
 )
 from app.config import Settings, get_settings
-from app.db.models import User
-from app.db.repository import UsersRepository
-from app.dependencies import get_users_repository
+from app.db.models import Admin
+from app.db.repository import AdminsRepository
+from app.dependencies import get_admins_repository
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -107,27 +107,21 @@ def get_token_claims(
     )
 
 
-def get_current_user(
+def get_current_admin(
     claims: Annotated[FirebaseClaims, Depends(get_token_claims)],
-    users: Annotated[UsersRepository, Depends(get_users_repository)],
-) -> User:
+    admins: Annotated[AdminsRepository, Depends(get_admins_repository)],
+) -> Admin:
     """
-    Return the fully onboarded user for a verified token
+    Return the preloaded admin for a verified token
 
     Raises:
-        HTTPException: 403 with ``not_listed`` if the user is not preloaded in
-            the database, or 403 with ``registration_required`` if onboarding
-            (``username`` and ``mobile_no``) has not been completed yet.
+        HTTPException: 403 with ``not_listed`` if the admin is not preloaded
+            in the database.
     """
-    user = users.get_user(claims.uid)
-    if user is None:
+    admin = admins.get_admin(claims.uid)
+    if admin is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="not_listed",
         )
-    if user.username is None or user.mobile_no is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="registration_required",
-        )
-    return user
+    return admin
