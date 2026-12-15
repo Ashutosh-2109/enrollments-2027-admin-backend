@@ -119,10 +119,9 @@ class ResponsesRepository:
     def create_response(self, response: Response) -> Response:
         """Persist a new response without overwriting an existing answer."""
         now = datetime.now(timezone.utc)
-        response.created_at = now
-        response.last_modified_at = now
-        self.db.put_item(self._to_item(response), overwrite=False)
-        return response
+        stored = response.model_copy(update={"created_at": now, "last_modified_at": now})
+        self.db.put_item(self._to_item(stored), overwrite=False)
+        return stored
 
     def update_response(
         self,
