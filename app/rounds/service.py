@@ -420,3 +420,23 @@ def get_round_result(
         published=True,
         result=RoundResultOut.model_validate(result),
     )
+
+
+def get_round_status(cycle: int, round_id: int, rounds: RoundsRepository) -> str:
+    """Return the lifecycle status of a round.
+
+    Args:
+        cycle: Enrollment cycle year.
+        round_id: Recruitment round number (starting at 1).
+        rounds: Round repository.
+
+    Returns:
+        str: The round's status (``draft``, ``active``, or ``closed``).
+
+    Raises:
+        RoundResourceNotFound: If the round does not exist.
+    """
+    round_ = rounds.get_round(cycle, round_id)
+    if round_ is None:
+        raise RoundResourceNotFound("round_not_found")
+    return round_.status.value

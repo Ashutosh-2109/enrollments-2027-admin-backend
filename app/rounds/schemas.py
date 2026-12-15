@@ -76,3 +76,9 @@ class ResultResponse(BaseModel):
 
     published: bool
     result: RoundResultOut | None = None
+
+
+class RoundStatusResponse(BaseModel):
+    """Response for ``GET /rounds/{round_id}/status``."""
+
+    status: str

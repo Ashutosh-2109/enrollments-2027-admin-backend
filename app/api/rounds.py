@@ -30,6 +30,7 @@ from app.rounds.schemas import (
     RespondRequest,
     ResponseOut,
     ResultResponse,
+    RoundStatusResponse,
 )
 from app.rounds.service import (
     InvalidSubmission,
@@ -37,6 +38,7 @@ from app.rounds.service import (
     RoundConflict,
     RoundResourceNotFound,
     get_round_result,
+    get_round_status,
     start_attempt,
     submit_response,
     update_response,
@@ -340,3 +342,34 @@ async def result_endpoint(
         InvalidSubmission,
     ) as exc:
         raise _to_http_exception(exc) from exc
+
+
+@router.get(
+    "/rounds/{round_id}/status",
+    response_model=RoundStatusResponse,
+    summary="Get round status",
+)
+async def round_status_endpoint(
+    round_id: Annotated[int, Path(ge=1)],
+    settings: Settings = Depends(get_settings),
+    rounds: RoundsRepository = Depends(get_rounds_repository),
+) -> RoundStatusResponse:
+    """Get the lifecycle status of a round.
+
+    Args:
+        round_id: Recruitment round number (starting at 1).
+        settings: Application settings providing ``current_cycle``.
+        rounds: Round repository.
+
+    Returns:
+        RoundStatusResponse: The round's status (``draft``, ``active``,
+            or ``closed``).
+
+    Raises:
+        HTTPException (404): Round not found.
+    """
+    try:
+        status = get_round_status(settings.current_cycle, round_id, rounds)
+    except RoundResourceNotFound as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return RoundStatusResponse(status=status)
