@@ -369,7 +369,7 @@ async def round_status_endpoint(
         HTTPException (404): Round not found.
     """
     try:
-        status = get_round_status(settings.current_cycle, round_id, rounds)
-    except RoundResourceNotFound as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    return RoundStatusResponse(status=status)
+        round_status = get_round_status(settings.current_cycle, round_id, rounds)
+    except RoundResourceNotFound as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e)) from e
+    return RoundStatusResponse(status=round_status)
