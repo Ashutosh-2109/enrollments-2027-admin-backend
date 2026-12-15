@@ -85,7 +85,7 @@ class RoundQuestionConfigRepository:
             raise ValueError(f"Invalid round config SK: {sk!r}")
 
         cycle_str = pk.removeprefix("CYCLE#").split("#")[0]
-        round_str = pk.removeprefix("CYCLE#").split("#")[1].removeprefix("ROUND#")
+        round_str = pk.removeprefix("CYCLE#").split("#")[2].removeprefix("ROUND#")
         subdomain_code = sk.removeprefix("SUBDOMAIN#")
 
         return RoundQuestionConfig(

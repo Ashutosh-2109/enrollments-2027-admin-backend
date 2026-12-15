@@ -149,16 +149,20 @@ def _validate_submission_window_and_question(
         if payload.question_id not in attempt.question_ids:
             raise RoundAccessDenied("question_not_in_attempt")
 
-    if attempt is not None and attempt.expires_at is not None:
-        deadline = attempt.expires_at + timedelta(seconds=settings.quiz_grace_seconds)
-        if datetime.now(timezone.utc) > deadline:
-            raise RoundAccessDenied("attempt_expired")
-
     question = questions.get_question(
         cycle, round_id, application.subdomain_code, payload.question_id
     )
     if question is None:
         raise RoundResourceNotFound("question_not_found")
+
+    if (
+        attempt is not None
+        and attempt.expires_at is not None
+        and question.timed
+    ):
+        deadline = attempt.expires_at + timedelta(seconds=settings.quiz_grace_seconds)
+        if datetime.now(timezone.utc) > deadline:
+            raise RoundAccessDenied("attempt_expired")
 
     if question.type is QuestionType.MCQ:
         if question.options is None or payload.response not in question.options:

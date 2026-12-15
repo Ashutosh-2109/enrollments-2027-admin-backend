@@ -58,6 +58,10 @@ def create_application(
     if any(app.subdomain_code == payload.subdomain for app in existing):
         raise ApplicationConflict("application_already_exists")
 
+    existing_domains = {app.domain_code for app in existing}
+    if payload.domain not in existing_domains and len(existing_domains) >= 2:
+        raise InvalidApplication("domain_limit_exceeded")
+
     now = datetime.now(timezone.utc)
     application = Application(
         id=uuid5(NAMESPACE_URL, repr((user.id, settings.current_cycle, payload.subdomain))).hex,
