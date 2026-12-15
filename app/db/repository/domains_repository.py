@@ -229,7 +229,8 @@ class DomainsRepository:
         """Retrieve all domains in the shared catalog.
 
         Returns:
-            list[Domain]: Matching models, or an empty list when none exist.
+            list[Domain]: Matching models sorted by code, or an empty list
+                when none exist.
 
         Raises:
             DatabaseError: If a DynamoDB operation fails.
@@ -240,7 +241,8 @@ class DomainsRepository:
             filter_condition=Attr(self.db.PK).begins_with("DOMAIN#")
             & Attr(self.db.SK).eq("SELF")
         )
-        return [self._from_domain_item(item) for item in items]
+        domains = [self._from_domain_item(item) for item in items]
+        return sorted(domains, key=lambda domain: domain.code)
 
     def update_domain(self, domain: Domain) -> Domain:
         """Replace an existing domain without creating a missing record.
@@ -304,7 +306,8 @@ class DomainsRepository:
             domain_code: Parent domain code. None lists all subdomains.
 
         Returns:
-            list[Subdomain]: Matching models, or an empty list when none exist.
+            list[Subdomain]: Matching models sorted by domain code, then
+                code, or an empty list when none exist.
 
         Raises:
             DatabaseError: If a DynamoDB operation fails.
@@ -318,7 +321,8 @@ class DomainsRepository:
             filter_condition=Attr(self.db.PK).begins_with("DOMAIN#")
             & Attr(self.db.SK).begins_with("SUBDOMAIN#")
         )
-        return [self._from_subdomain_item(item) for item in items]
+        subdomains = [self._from_subdomain_item(item) for item in items]
+        return sorted(subdomains, key=lambda sub: (sub.domain_code, sub.code))
 
     def update_subdomain(self, subdomain: Subdomain) -> Subdomain:
         """Replace an existing subdomain without creating a missing record.

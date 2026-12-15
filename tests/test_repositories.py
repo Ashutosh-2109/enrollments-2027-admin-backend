@@ -43,6 +43,11 @@ def _matches_condition(item: dict, condition: ConditionBase) -> bool:
         lhs, rhs = values
         if isinstance(lhs, AttributeBase):
             return item.get(lhs.name) == rhs
+    if op == "begins_with":
+        lhs, rhs = values
+        if isinstance(lhs, AttributeBase):
+            value = item.get(lhs.name)
+            return isinstance(value, str) and value.startswith(rhs)
     if op == "AND":
         return all(_matches_condition(item, child) for child in values)
     raise NotImplementedError(f"Unsupported condition operator in MemoryDatabase: {op!r}")
@@ -78,6 +83,18 @@ class MemoryDatabase:
             current[field] = self.to_dynamo(value)
         self.items[key] = current
         return self.from_dynamo(current)
+
+    def scan(self, filter_condition=None, limit=None):
+        if limit is not None and limit < 0:
+            raise ValueError("limit should be a positive number")
+        decoded = self.from_dynamo(list(self.items.values()))
+        if filter_condition is not None:
+            decoded = [
+                item for item in decoded if _matches_condition(item, filter_condition)
+            ]
+        if limit is not None:
+            decoded = decoded[:limit]
+        return decoded
 
     def query(
         self,
