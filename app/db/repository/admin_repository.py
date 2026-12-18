@@ -5,8 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from boto3.dynamodb.conditions import Attr
+
 from ..db import Database
 from ..models import Admin
+from .users_repository import UsersRepository
 
 
 class AdminsRepository:
@@ -40,6 +43,25 @@ class AdminsRepository:
     def _pk(self, admin_id: str) -> str:
         """Build the DynamoDB partition key for an admin ID."""
         return f"{self.PK_PREFIX}{admin_id}"
+
+    def profile_counts(self) -> dict[str, int]:
+        """Count all student and admin profiles, including preloaded accounts.
+
+        The UID indexes omit unlinked accounts. Read only profile keys in one
+        scan so applications and other records never inflate the totals.
+        """
+        profiles = self.db.scan(
+            filter_condition=Attr(self.db.SK).eq(self.PROFILE_SK),
+            projection=(self.db.PK,),
+        )
+        totals = {"students": 0, "admins": 0}
+        for profile in profiles:
+            key = profile[self.db.PK]
+            if key.startswith(UsersRepository.PK_PREFIX):
+                totals["students"] += 1
+            elif key.startswith(self.PK_PREFIX):
+                totals["admins"] += 1
+        return totals
 
     @classmethod
     def _gsi6_pk(cls, firebase_uid: str) -> str:

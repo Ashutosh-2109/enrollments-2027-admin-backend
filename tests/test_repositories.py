@@ -86,13 +86,18 @@ class MemoryDatabase:
         self.items[key] = current
         return self.from_dynamo(current)
 
-    def scan(self, filter_condition=None, limit=None):
+    def scan(self, filter_condition=None, limit=None, *, projection=()):
         if limit is not None and limit < 0:
             raise ValueError("limit should be a positive number")
         decoded = self.from_dynamo(list(self.items.values()))
         if filter_condition is not None:
             decoded = [
                 item for item in decoded if _matches_condition(item, filter_condition)
+            ]
+        if projection:
+            decoded = [
+                {name: item[name] for name in projection if name in item}
+                for item in decoded
             ]
         if limit is not None:
             decoded = decoded[:limit]

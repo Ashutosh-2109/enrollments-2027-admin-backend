@@ -11,13 +11,14 @@ from boto3.dynamodb.conditions import Attr, ConditionBase
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.admin_counts import router as counts_router
 from app.api.admin_questions import router as questions_router
 from app.api.admin_results import router as results_router
 from app.api.admin_rounds import router as rounds_router
 from app.api.admin_domains import router as domains_router
 from app.auth.dependencies import FirebaseClaims, get_token_claims
 from app.config import Settings, get_settings
-from app.db import ConditionFailedError, Database
+from app.db import ConditionFailedError, Database, DatabaseError
 from app.db.models import Admin, Application, Domain, Subdomain, User
 from app.db.repository import (
     AdminsRepository,
@@ -73,7 +74,7 @@ class AdminEndpointsTestCase(unittest.TestCase):
         self.db = ConditionalDatabase()
         self.uid = "admin1"
         app = FastAPI()
-        for router in (rounds_router, domains_router, questions_router, results_router):
+        for router in (counts_router, rounds_router, domains_router, questions_router, results_router):
             app.include_router(router)
         app.dependency_overrides[get_database] = lambda: self.db
         app.dependency_overrides[get_settings] = lambda: Settings(
@@ -181,7 +182,7 @@ class AdminAccessTests(AdminEndpointsTestCase):
             for path, operations in self.app.openapi()["paths"].items()
             for method in operations
         ]
-        self.assertEqual(len(calls), 23)
+        self.assertEqual(len(calls), 24)
         self.uid = "stranger"
         for method, path in calls:
             with self.subTest(method=method, path=path):
@@ -193,6 +194,40 @@ class AdminAccessTests(AdminEndpointsTestCase):
             with self.subTest(method=method, path=path, token=None):
                 response = self.client.request(method, path)
                 self.check(response, 401, "missing_token")
+
+
+class AdminCountsTests(AdminEndpointsTestCase):
+    def test_counts_profiles_including_unlinked_accounts_but_excludes_applications(self):
+        # The fixture has three students with four applications and one admin.
+        self.db.put_item({"PK": "USER#preloaded", "SK": "PROFILE"})
+        self.db.put_item({"PK": "ADMIN#other", "SK": "PROFILE"})
+        self.db.put_item({"PK": "TEAM#other", "SK": "PROFILE"})
+        self.db.put_item({"PK": "ADMIN#other", "SK": "ACTIVITY"})
+        counts = self.check(self.client.get("/admin/counts"), 200)
+        self.assertEqual(counts, {"students": 4, "admins": 2})
+
+    def test_single_scan_projects_only_keys_and_follows_empty_pages(self):
+        with patch("app.db.db.boto3.resource"):
+            db = Database()
+        first_key = {"PK": "USER#a", "SK": "PROFILE"}
+        second_key = {"PK": "APP_FLAGS", "SK": "SELF"}
+        db.table.scan.side_effect = [
+            {"Items": [{"PK": "USER#a"}], "LastEvaluatedKey": first_key},
+            {"Items": [], "LastEvaluatedKey": second_key},
+            {"Items": [{"PK": "ADMIN#b"}]},
+        ]
+        self.assertEqual(AdminsRepository(db).profile_counts(), {"students": 1, "admins": 1})
+        calls = db.table.scan.call_args_list
+        self.assertEqual(len(calls), 3)
+        for call, key in zip(calls, (None, first_key, second_key)):
+            self.assertEqual(call.kwargs.get("ExclusiveStartKey"), key)
+            self.assertEqual(call.kwargs["FilterExpression"], Attr("SK").eq("PROFILE"))
+            self.assertEqual(call.kwargs["ProjectionExpression"], "#field0")
+            self.assertEqual(call.kwargs["ExpressionAttributeNames"], {"#field0": "PK"})
+
+    def test_database_failure_does_not_report_zero(self):
+        with patch.object(self.db, "scan", side_effect=DatabaseError("offline")):
+            self.check(self.client.get("/admin/counts"), 503, "database_unavailable")
 
 
 class AdminDomainTests(AdminEndpointsTestCase):

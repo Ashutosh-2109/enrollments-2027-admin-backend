@@ -1,0 +1,106 @@
+import { test, expect } from '@playwright/test'
+
+test('manage a domain and its children, then verify the dashboard', async ({ page }) => {
+  await page.goto('/')
+  const domainCard = page.locator('.stat').filter({ hasText: /^Domains/ })
+  await expect(domainCard).toContainText('3')
+  await page.getByRole('link', { name: 'Add domain' }).click()
+  const form = page.getByRole('dialog', { name: 'Add domain' })
+  await form.getByLabel('Name').fill('Research')
+  await form.getByLabel('Code').fill('RES')
+  await form.getByRole('button', { name: 'Add domain' }).click()
+  const card = page.getByRole('article').filter({ hasText: 'Research' })
+  await card.getByRole('button', { name: 'Manage subdomains' }).click()
+  await page.getByRole('button', { name: 'Add subdomain' }).click()
+  const sub = page.getByRole('dialog', { name: 'Add subdomain' })
+  await sub.getByLabel('Name').fill('Theory')
+  await sub.getByLabel('Code').fill('TH')
+  await sub.getByRole('button', { name: 'Add subdomain' }).click()
+  await page.getByRole('button', { name: 'Edit Theory' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Logic')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('dialog').getByRole('link', { name: /Logic/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Close dialog' }).click()
+  await card.getByRole('button', { name: 'Delete Research' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText(/Remove the subdomains/)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await expect(domainCard).toContainText('4')
+  await page.getByRole('link', { name: /Subdomains/ }).click()
+  await page.getByRole('button', { name: 'Delete Logic' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await card.getByRole('button', { name: 'Delete Research' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(card).toHaveCount(0)
+})
+
+test('round lifecycle, draft deletion and refreshed dashboard', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Create round' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Create round' }).click()
+  await expect(page.locator('article')).toHaveCount(4)
+  const draft = page.locator('article').filter({ hasText: 'Round 04' })
+  await expect(draft.getByRole('button', { name: 'Activate' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Delete Round 04' }).click()
+  await page.getByRole('button', { name: 'Delete round', exact: true }).click()
+  await expect(draft).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Close round' }).click()
+  await page.getByRole('button', { name: 'Activate', exact: true }).click()
+  await page.getByRole('button', { name: 'Activate round' }).click()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await expect(page.locator('.hero')).toContainText('Round 03')
+  await page.reload()
+  await expect(page.locator('.hero')).toContainText('Round 03')
+})
+
+test('mobile menu, session and navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByLabel('Open navigation').click()
+  await page.getByRole('link', { name: 'Question bank', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Question bank' })).toBeVisible()
+  await page.getByLabel('Open navigation').click()
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Open demo' }).click()
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+})
+
+test('student and admin cards appear below setup totals and above rounds', async ({ page }) => {
+  await page.goto('/')
+  const totals = page.locator('.account-stat')
+  await expect(totals).toHaveText(['Students1,248', 'Admins12'])
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const questions = await page.locator('.stat').filter({ hasText: 'Questions' }).boundingBox()
+    const students = await totals.first().boundingBox()
+    const admins = await totals.last().boundingBox()
+    const rounds = await page.locator('.dashboard-bottom').boundingBox()
+    expect(students!.y).toBeGreaterThan(questions!.y + questions!.height)
+    expect(admins!.y).toEqual(students!.y)
+    expect(rounds!.y).toBeGreaterThan(admins!.y + admins!.height)
+  }
+})
+
+test('responsive layouts', async ({ page }, testInfo) => {
+  for (const width of [1440, 1024, 390, 340]) {
+    await page.setViewportSize({ width, height: width > 700 ? 920 : 844 })
+    for (const path of ['/', '/domains', '/rounds', '/questions']) {
+      await page.goto(path)
+      await expect(page.locator('main h1')).toBeVisible()
+      await page.evaluate(async () => {
+        await document.fonts.ready
+      })
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(width)
+      if (process.env.CAPTURE) {
+        await page.screenshot({
+          path: testInfo.outputPath((path.slice(1) || 'dashboard') + width + '.png'),
+          animations: 'disabled',
+        })
+      }
+    }
+  }
+})

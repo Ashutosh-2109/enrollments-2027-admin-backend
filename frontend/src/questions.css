@@ -1,0 +1,271 @@
+.qb-panel {
+  container-type: inline-size;
+  padding: 0;
+  overflow: hidden;
+  background: white;
+  border: 1.4px solid var(--ink);
+  border-radius: 14px;
+}
+
+.qb-filters {
+  display: grid;
+  grid-template-columns: minmax(190px, 2fr) 1fr 1.1fr 1.26fr 1fr;
+  gap: 10px;
+  padding: 20px;
+}
+
+.qb-filters .field,
+.qb-pair .field,
+.qb-option .field {
+  min-width: 0;
+}
+
+.qb-filters select,
+.qb-pair select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.qb-search {
+  position: relative;
+}
+
+.qb-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.qb-filters .qb-search input {
+  padding-left: 38px;
+}
+
+.qb-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 22px;
+  background: var(--paper);
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.qb-summary button,
+.qb-preview {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.qb-summary button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.qb-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 18px 0 22px;
+}
+.qb-row + .qb-row {
+  border-top: 1px solid var(--line);
+}
+.qb-row:hover {
+  background: #fffcf3;
+}
+.qb-row .qb-preview {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+  padding: 17px 0;
+}
+
+.qb-index {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.qb-item {
+  min-width: 0;
+}
+.qb-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+  margin-bottom: 7px;
+}
+
+.qb-meta,
+.qb-duration,
+.qb-tools,
+.qb-option,
+.qb-timer,
+.qb-answers > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.qb-meta {
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  gap: 5px 9px;
+}
+
+.qb-duration {
+  gap: 4px;
+}
+.qb-type {
+  font-size: 12px;
+  font-weight: 650;
+  color: #483399;
+  background: #ebe6ff;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+.qb-type.subjective {
+  color: #943951;
+  background: #ffe4ed;
+}
+.qb-tools {
+  gap: 4px;
+}
+
+.qb-prompt {
+  margin: 0;
+  font: 650 21px/1.35 var(--display);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.qb-answers {
+  display: grid;
+  gap: 10px;
+}
+.qb-answers > div {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+
+.qb-answers b {
+  text-transform: uppercase;
+}
+.qb-answers svg {
+  flex: none;
+  margin-left: auto;
+}
+.qb-answers .qb-correct {
+  background: #e3f9e9;
+  border-color: #3b7953;
+}
+.qb-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.qb-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.qb-options legend,
+.qb-timer {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.qb-options p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 4px 0 12px;
+}
+.qb-option {
+  margin-bottom: 9px;
+}
+.qb-option .field {
+  flex: 1;
+}
+.qb-option input[type='radio'],
+.qb-timer input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--ink);
+  flex: none;
+}
+
+@container (max-width: 865px) {
+  .qb-filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .qb-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 630px) {
+  .qb-filters {
+    grid-template-columns: 1fr 1fr;
+    padding: 14px;
+    gap: 8px;
+  }
+  .qb-filters .field select {
+    font-size: 14px;
+    padding-left: 8px;
+  }
+  .qb-summary {
+    padding-inline: 15px;
+  }
+  .qb-row {
+    padding: 0 9px 0 15px;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .qb-tools {
+    flex-direction: column;
+    margin: 12px 0;
+    gap: 1px;
+  }
+  .qb-tools .qb-view,
+  .qb-index {
+    display: none;
+  }
+  .qb-title {
+    font-size: 15px;
+    -webkit-line-clamp: 3;
+  }
+  .qb-meta {
+    gap: 4px 6px;
+  }
+}
+
+@media (max-width: 440px) {
+  .qb-pair {
+    grid-template-columns: 1fr;
+  }
+}

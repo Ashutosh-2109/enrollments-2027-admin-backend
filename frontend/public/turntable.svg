@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 540 246" fill="none">
+ <defs>
+   <radialGradient id="wax"><stop stop-color="#202020"/><stop offset=".54" stop-color="#141412"/><stop offset=".93" stop-color="#1c1c1b"/><stop offset="1" stop-color="#0c0c0c"/></radialGradient>
+   <linearGradient id="glare" x2=".85" y2=".7"><stop stop-color="#fff" stop-opacity=".02"/><stop offset=".47" stop-color="#fff" stop-opacity=".25"/><stop offset=".53" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#fff" stop-opacity=".02"/></linearGradient>
+   <linearGradient id="chrome"><stop stop-color="#777"/><stop offset=".28" stop-color="#fff"/><stop offset=".57" stop-color="#ddd"/><stop offset=".83" stop-color="#888"/><stop offset="1" stop-color="#fff"/></linearGradient>
+   <g id="groove" stroke="#efefe9" stroke-width=".7">
+    <circle r="78"/><circle r="82"/><circle r="86"/><circle r="90"/><circle r="94"/><circle r="98"/><circle r="102"/><circle r="106"/><circle r="110"/><circle r="114"/><circle r="118"/><circle r="122"/><circle r="126"/><circle r="130"/><circle r="134"/><circle r="138"/><circle r="142"/><circle r="146"/><circle r="150"/><circle r="154"/><circle r="158"/><circle r="162"/><circle r="166"/><circle r="170"/><circle r="174"/><circle r="178"/><circle r="182"/><circle r="186"/>
+   </g>
+   <path id="star" d="M0 -17Q2 -1 13 0Q2 2 0 17Q-2 2 -13 0Q-2 -1 0 -17Z" fill="#171714"/>
+   <path id="arm" d="M495 52V130Q495 146 483 152L408 191"/>
+   <path id="arc" d="M-48 1a48 48 0 1 1 96 0"/>
+ </defs>
+ <g transform="translate(263 122)">
+   <circle r="199" cx="-6" cy="6" fill="#282317" opacity=".32"/>
+   <circle r="198" fill="url(#wax)" stroke="#111" stroke-width="2.8"/>
+   <circle r="192" stroke="#6e6d6a" stroke-width="1.3"/>
+   <use xlink:href="#groove" opacity=".19"/>
+   <use xlink:href="#groove" transform="scale(1.014)" opacity=".075"/>
+   <circle r="149" stroke="#070707" stroke-width="3"/>
+   <circle r="107" stroke="#080808" stroke-width="2.5"/>
+   <circle r="73" stroke="#696866"/>
+   <g fill="url(#glare)">
+    <path d="M0 0L-182 -58A191 191 0 0 1 -98 -164Z"/>
+    <path d="M0 0L182 58A191 191 0 0 1 98 164Z"/>
+    <path d="M0 0L-191 -3A191 191 0 0 1 -188 -34Z"/>
+    <path d="M0 0L191 3A191 191 0 0 1 188 34Z"/>
+   </g>
+   <g stroke="#f8f6e8" stroke-linecap="round">
+    <path d="M-153 -46a160 160 0 0 1 33 -60 M-129 -59q7 -16 20 -30 M119 83a145 145 0 0 0 25 -67" opacity=".7" stroke-width="1.4"/>
+    <path d="M-118 50q5 16 21 32M152 70q7 -14 10 -28" opacity=".44" stroke-width="2.5"/>
+   </g>
+   <g transform="rotate(-18)" fill="#141411" font-family="Arial,sans-serif" font-weight="bold" text-anchor="middle">
+    <circle r="67" fill="#fb8565" stroke="#000" stroke-width="2"/>
+    <circle r="60" fill="none" stroke="#151515" stroke-width="1.3"/>
+    <text font-size="10" letter-spacing="2"><textPath xlink:href="#arc" startOffset="50%">IEEE-CS VIT</textPath></text>
+    <text y="32" font-size="9" letter-spacing="1.8">SIDE A</text>
+    <path d="M-41 0h16 M25 0h16" stroke="#171716" stroke-width="2"/>
+    <circle r="13" fill="#f8eedb" stroke="black" stroke-width="2"/><circle r="5"/>
+    <use xlink:href="#star" transform="translate(0 -26) scale(.45)"/>
+   </g>
+ </g>
+ <g stroke="#171715" stroke-width="3">
+  <path d="M462 1h66v53a33 33 0 0 1 -66 0Z" fill="#1b1b1a" transform="translate(3 -6)"/>
+  <rect x="462" y="-32" width="64" height="113" rx="31" fill="#f7f4e7"/>
+  <circle cx="495" cy="48" r="24" fill="#84817e"/>
+  <circle cx="495" cy="48" r="17" fill="#292827"/>
+  <use xlink:href="#arm" stroke-width="18" opacity=".38" transform="translate(4 6)"/>
+  <use xlink:href="#arm" stroke-width="17"/>
+  <use xlink:href="#arm" stroke="url(#chrome)" stroke-width="11"/>
+  <path d="M493 53v77q0 14 -12 20l-68 35" stroke="#fff" stroke-width="2"/>
+  <rect x="484" y="18" width="22" height="37" rx="5" fill="url(#chrome)"/>
+  <path d="M485 26h19m-19 7h19" stroke-width="2"/>
+  <g transform="translate(416 187) rotate(62)">
+    <rect x="-11" y="-10" width="22" height="24" fill="#e7e2da" rx="3"/>
+    <path d="M-15 4H15L11 52H-11Z" fill="#161615"/>
+    <path d="M-10 8H10L7 39H-7Z" fill="#f6f1e2" stroke-width="1"/>
+    <path d="M0 13v18"/><circle cy="45" r="3.5" fill="#ff775b" stroke-width="1"/>
+    <path d="M11 17h33v7H11" fill="#ddd8ce" stroke-linejoin="round"/>
+  </g>
+ </g>
+ <use xlink:href="#star" transform="translate(52 55) scale(1.28)"/>
+ <use xlink:href="#star" transform="translate(22 83) scale(.6)"/>
+ <use xlink:href="#star" transform="translate(500 203) scale(1)"/>
+ <path d="M34 163q-3 24 13 46m0-38q1 14 11 24" stroke="#191915" stroke-width="3" stroke-linecap="round"/>
+</svg>
