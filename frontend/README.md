@@ -6,7 +6,21 @@ A React and TypeScript portal for the dashboard, domain catalog, round controls 
 
 Use Node 22.12+ or 24. From this directory, run `npm ci` and `npm run dev`. Open [localhost:8080](http://localhost:8080).
 
-The default demo starts signed in, with three domains, three rounds and 24 sample questions. Changes persist in this browser only. Click **Demo mode** to reset the samples. Logging out does not delete demo edits.
+The default demo starts signed in, with three domains, three rounds, 24 sample questions and five sample results. Changes persist in this browser only. Click **Demo mode** to reset the samples. Logging out does not delete demo edits.
+
+## Results and Settings
+
+Results uses `GET /admin/results/round/{round_id}`, `GET /admin/results/round/{round_id}/user/{user_id}`, `POST /admin/results/round/{round_id}/application/{application_id}` and `POST /admin/results/round/{round_id}/apply-cutoff`. Score recording and cutoffs require a closed round. Recording a score resets its status to pending.
+
+Settings reads enrollment options from `GET /config` and sends changed fields to `PUT /admin/flags`. The backend accepts published round numbers as a list and returns `published_rounds` as a comma separated string. The UI reads that string from the response after a save.
+
+There is no `GET /admin/flags` on the routes branch. Until a save returns the flags, the publication list is unknown. Setting a publication list in this state explicitly replaces the entire list. The UI asks for confirmation. Reloading the page loses the last returned list. A read endpoint would allow the UI to display the current list immediately and refresh it after other admins make changes.
+
+The `feature/routes` backend at `dab6cd6` includes `PUT /admin/flags`. The backend files on `feature/frontend` and its local admin entrypoint may still be older. Use the routes branch backend when testing live.
+
+To try Results in demo mode, select Round 01, record a score for application `APP-125` and user `STU-125`, then find the user or apply a cutoff. In Settings, change an enrollment option or publish Round 01 and save. Demo changes stay in the browser.
+
+Run `npm test -- tests/results-settings.spec.ts tests/api-connections.spec.ts` from this directory to exercise the demo flows and mocked HTTP requests. Run `npm run build` to check TypeScript and build the portal.
 
 ## Connect to FastAPI
 

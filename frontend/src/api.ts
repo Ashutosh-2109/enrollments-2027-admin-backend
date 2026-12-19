@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import type { AccountCounts } from './types'
-import { ApiError, type Admin, type Api, type Config, type Domain, type Question, type Round } from './types'
+import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
 
@@ -38,9 +38,31 @@ function questionParams(round?: number, subdomain?: string) {
 
 const segment = encodeURIComponent
 
+type FlagsResponse = {
+  current_cycle: number
+  enrollment_open: boolean
+  domain_selection_enabled: boolean
+  published_rounds: string
+}
+
+function parseFlags(flags: FlagsResponse): EnrollmentSettings {
+  const parts = typeof flags.published_rounds === 'string' && flags.published_rounds.trim()
+    ? flags.published_rounds.split(',').map((part) => part.trim()) : []
+  if (typeof flags.enrollment_open !== 'boolean' || typeof flags.domain_selection_enabled !== 'boolean' ||
+      typeof flags.published_rounds !== 'string' || parts.some((part) => !/^[0-9]{1,2}$/.test(part) || Number(part) < 1)) {
+    throw new ApiError(502, 'The settings response does not match the backend format. Check the current settings before saving again.')
+  }
+  return {
+    enrollment_open: flags.enrollment_open,
+    domain_selection_enabled: flags.domain_selection_enabled,
+    published_rounds: [...new Set(parts.map(Number))].sort((a, b) => a - b),
+  }
+}
+
 export function createApi(getToken: (() => Promise<string>) | null): Api {
   if (!getToken) return demoApi
   const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '')
+  let lastFlags: { cycle: number; values: EnrollmentSettings } | null = null
 
   async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     const headers = new Headers()
@@ -114,5 +136,29 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     },
     deleteQuestion: ({ id, round_number, subdomain_code }) =>
       write(`/admin/question/${segment(id)}${questionParams(round_number, subdomain_code)}`, 'DELETE'),
+
+    results: (round) => request<RoundResult[]>(`/admin/results/round/${round}`),
+    userResults: (round, userId) =>
+      request<RoundResult[]>(`/admin/results/round/${round}/user/${segment(userId)}`),
+    saveResult: (round, applicationId, userId, score) =>
+      write(`/admin/results/round/${round}/application/${segment(applicationId)}`, 'POST', {
+        user_id: userId,
+        score,
+      }),
+    applyCutoff: (round, subdomain, cutoff) =>
+      request<CutoffResult>(`/admin/results/round/${round}/apply-cutoff`, 'POST', { subdomain, cutoff }),
+    async settings() {
+      const config = await request<Config>('/config')
+      return {
+        ...config.flags,
+        published_rounds: lastFlags?.cycle === config.current_cycle ? lastFlags.values.published_rounds : null,
+      }
+    },
+    async saveSettings(settings) {
+      const flags = await request<FlagsResponse>('/admin/flags', 'PUT', settings)
+      const values = parseFlags(flags)
+      lastFlags = { cycle: flags.current_cycle, values }
+      return values
+    },
   }
 }

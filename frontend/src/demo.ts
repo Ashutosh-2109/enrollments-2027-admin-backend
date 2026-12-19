@@ -1,8 +1,17 @@
-import { ApiError, type Api, type CatalogItem, type Domain, type Question, type Round } from './types'
+import { ApiError, type Api, type CatalogItem, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
 
 const cycle = 2027
 const key = 'ieeecs.admin.demo.v1'
-type State = { domains: Domain[]; rounds: Round[]; questions: Question[] }
+const sampleApplications = [
+  { application_id: 'APP-125', user_id: 'STU-125', subdomain_code: 'WEB' },
+]
+type State = {
+  domains: Domain[]
+  rounds: Round[]
+  questions: Question[]
+  results: RoundResult[]
+  settings: EnrollmentSettings
+}
 
 function domain(code: string, name: string, desc: string, children: Record<string, string>): Domain {
   return {
@@ -140,13 +149,36 @@ function seed(): State {
     'Write a three-post campaign for the chapter’s recruitment week.',
     'How would you connect a campaign to completed registrations?',
   )
-  return { domains, rounds, questions }
+  const results: RoundResult[] = [
+    ['APP-104', 'STU-104', 'WEB', 86, 'qualified'],
+    ['APP-108', 'STU-108', 'CC', 79, 'qualified'],
+    ['APP-112', 'STU-112', 'WEB', 72, 'pending'],
+    ['APP-117', 'STU-117', 'CC', 61, 'disqualified'],
+    ['APP-121', 'STU-121', 'AIML', 54, 'pending'],
+  ].map(([application, user, subdomain, score, status]) => ({
+    cycle,
+    round_number: 1,
+    application_id: String(application),
+    user_id: String(user),
+    subdomain_code: String(subdomain),
+    score: Number(score),
+    status: status as RoundResult['status'],
+  }))
+  return {
+    domains, rounds, questions, results,
+    settings: { enrollment_open: true, domain_selection_enabled: true, published_rounds: [] },
+  }
 }
 
 // Read a fresh snapshot for each call so mutations never alter cached query data.
 function read(): State {
   const saved = localStorage.getItem(key)
-  return saved ? JSON.parse(saved) : seed()
+  if (!saved) return seed()
+  const state = JSON.parse(saved) as State
+  // Older demo snapshots predate results and settings.
+  state.results ??= []
+  state.settings ??= { enrollment_open: true, domain_selection_enabled: true, published_rounds: [] }
+  return state
 }
 
 function write(state: State) {
@@ -190,7 +222,8 @@ export const demoApi: Api = {
     return { id: 'demo', name: 'Demo Admin', email: 'admin@example.com' }
   },
   async config() {
-    return { current_cycle: cycle, flags: { enrollment_open: true, domain_selection_enabled: true } }
+    const { published_rounds, ...flags } = read().settings
+    return { current_cycle: cycle, flags, published_rounds }
   },
   async counts() {
     return { students: 1248, admins: 12 }
@@ -317,5 +350,65 @@ export const demoApi: Api = {
     required(question, 'Question')
     state.questions = state.questions.filter((q) => q !== question)
     write(state)
+  },
+
+  async results(round) {
+    const state = read()
+    findRound(state, round)
+    return state.results.filter((r) => r.round_number === round).sort((a, b) => b.score - a.score)
+  },
+  async userResults(round, userId) {
+    const state = read()
+    findRound(state, round)
+    if (!state.results.some((r) => r.user_id === userId) && !sampleApplications.some((a) => a.user_id === userId))
+      throw new ApiError(404, 'User not found.')
+    return state.results.filter((r) => r.round_number === round && r.user_id === userId).sort((a, b) => b.score - a.score)
+  },
+  async saveResult(round, applicationId, userId, score) {
+    const state = read()
+    if (findRound(state, round).status !== 'closed') throw new ApiError(409, 'Close the round first.')
+    if (!Number.isFinite(score) || score < 0 || score > 9999.9)
+      throw new ApiError(422, 'Enter a score from 0 to 9999.9.')
+    const result = state.results.find((r) => r.round_number === round && r.application_id === applicationId)
+    const application = result ?? state.results.find((r) => r.application_id === applicationId) ??
+      sampleApplications.find((a) => a.application_id === applicationId)
+    if (!application || application.user_id !== userId) throw new ApiError(404, 'Application not found.')
+    if (result) {
+      result.score = score
+      result.status = 'pending'
+    } else {
+      state.results.push({ cycle, round_number: round, application_id: applicationId, user_id: userId,
+        subdomain_code: application.subdomain_code, score, status: 'pending' })
+    }
+    write(state)
+  },
+  async applyCutoff(round, subdomain, cutoff) {
+    const state = read()
+    if (findRound(state, round).status !== 'closed') throw new ApiError(409, 'Close the round first.')
+    if (!state.domains.some((d) => d.subdomains.some((s) => s.code === subdomain)))
+      throw new ApiError(404, 'Subdomain not found.')
+    if (!Number.isFinite(cutoff) || cutoff < 0 || cutoff > 9999.9)
+      throw new ApiError(422, 'Enter a cutoff from 0 to 9999.9.')
+    let qualified = 0
+    let disqualified = 0
+    for (const result of state.results) {
+      if (result.round_number !== round || result.subdomain_code !== subdomain) continue
+      if (result.score >= cutoff) { result.status = 'qualified'; qualified++ }
+      else { result.status = 'disqualified'; disqualified++ }
+    }
+    write(state)
+    return { round_number: round, subdomain, cutoff, qualified, disqualified, skipped: 0 }
+  },
+  async settings() {
+    return read().settings
+  },
+  async saveSettings(settings) {
+    const state = read()
+    const next = { ...state.settings, ...settings }
+    if (settings.published_rounds?.some((n) => findRound(state, n).status !== 'closed'))
+      throw new ApiError(409, 'Only closed rounds can be published.')
+    state.settings = next
+    write(state)
+    return next
   },
 }

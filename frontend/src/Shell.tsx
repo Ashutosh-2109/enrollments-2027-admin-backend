@@ -9,7 +9,9 @@ import {
   LogOut,
   Menu,
   RotateCcw,
+  Settings as SettingsIcon,
   Shapes,
+  Trophy,
   X,
 } from 'lucide-react'
 import { useSession, useSetup } from './portal'
@@ -18,12 +20,16 @@ import Dashboard from './Dashboard'
 import Domains from './Domains'
 import Rounds from './Rounds'
 import Questions from './Questions'
+import Results from './Results'
+import Settings from './Settings'
 
 const links = [
   { url: '/', title: 'Dashboard', icon: LayoutGrid, section: 'Overview' },
   { url: '/domains', title: 'Domains', icon: Shapes, section: 'Recruitment setup' },
   { url: '/rounds', title: 'Rounds', icon: ListMusic },
   { url: '/questions', title: 'Question bank', icon: BookOpen },
+  { url: '/results', title: 'Results', icon: Trophy, section: 'Evaluation' },
+  { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
 ]
 export default function Shell() {
   const { data, error, isFetching, refetch } = useSetup()
@@ -186,6 +192,8 @@ export default function Shell() {
               <Route path="/domains" element={<Domains />} />
               <Route path="/rounds" element={<Rounds />} />
               <Route path="/questions" element={<Questions />} />
+              <Route path="/results" element={<Results />} />
+              <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           )}

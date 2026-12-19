@@ -39,6 +39,36 @@ export type QuestionInput = Omit<Question, 'id' | 'cycle' | 'round_number' | 'su
 export interface Config {
   current_cycle: number
   flags: { enrollment_open: boolean; domain_selection_enabled: boolean }
+  published_rounds?: number[]
+}
+
+export interface RoundResult {
+  cycle: number
+  round_number: number
+  application_id: string
+  user_id: string | null
+  subdomain_code: string | null
+  score: number
+  status: 'pending' | 'qualified' | 'disqualified'
+}
+
+export interface CutoffResult {
+  round_number: number
+  subdomain: string
+  cutoff: number
+  qualified: number
+  disqualified: number
+  skipped: number
+}
+
+export interface EnrollmentSettings {
+  enrollment_open: boolean
+  domain_selection_enabled: boolean
+  published_rounds: number[]
+}
+
+export type SettingsSnapshot = Omit<EnrollmentSettings, 'published_rounds'> & {
+  published_rounds: number[] | null
 }
 
 export interface Admin {
@@ -68,6 +98,12 @@ export interface Api {
   deleteRound(number: number): Promise<void>
   saveQuestion(value: QuestionInput, id?: string): Promise<void>
   deleteQuestion(question: Question): Promise<void>
+  results(round: number): Promise<RoundResult[]>
+  userResults(round: number, userId: string): Promise<RoundResult[]>
+  saveResult(round: number, applicationId: string, userId: string, score: number): Promise<void>
+  applyCutoff(round: number, subdomain: string, cutoff: number): Promise<CutoffResult>
+  settings(): Promise<SettingsSnapshot>
+  saveSettings(settings: Partial<EnrollmentSettings>): Promise<EnrollmentSettings>
 }
 
 export class ApiError extends Error {
