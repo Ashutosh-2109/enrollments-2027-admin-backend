@@ -41,7 +41,7 @@ function seed(): State {
     }),
     domain('MGMT', 'Management', 'Organize events and connect with our community.', {
       EVENTS: 'Events',
-      PNM: 'Publicity & Media',
+      PNM: 'Publicity and Marketing',
     }),
   ]
   const rounds: Round[] = [
