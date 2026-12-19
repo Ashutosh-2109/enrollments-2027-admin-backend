@@ -1,49 +1,63 @@
 # IEEE-CS enrollment admin
 
-A React and TypeScript portal for the dashboard, domain catalog, round controls and question bank. The sidebar switches to a menu on smaller screens. The record, cassette and album artwork are local SVGs. The fonts are bundled locally.
+A React and TypeScript portal for the dashboard, recruitment setup, candidates, evaluation, results, enrollment settings and the signed-in admin account.
 
-## Run the demo
+## Run with the local API
 
-Use Node 22.12+ or 24. From this directory, run `npm ci` and `npm run dev`. Open [localhost:8080](http://localhost:8080).
+Use Node 22.12+ or 24. Run `npm ci` once in this directory. The full API lives in the separate `feature/routes` checkout. In this workspace the checkout is at `tmp/routes` under the repository root.
 
-The default demo starts signed in, with three domains, three rounds, 24 sample questions and five sample results. Changes persist in this browser only. Click **Demo mode** to reset the samples. Logging out does not delete demo edits.
+1. Start DynamoDB Local, Firebase Auth Emulator and FastAPI using `docs/local-development.md` in the backend checkout. Check [API health](http://127.0.0.1:8000/health).
+2. Run `npm run dev:local` in this directory. Open [localhost:8080](http://localhost:8080) and choose **Sign in as local admin**. The **Local API** badge indicates the development environment.
+3. A new local database has six fictional students, seven applications and one admin. Changes persist in DynamoDB Local across browsers and restarts. Use fictional details only. No cloud credentials are needed.
+
+With no environment file, `npm run dev` uses the local API and `npm run build` targets live mode. Use `npm run dev:demo` for the standalone demo. Demo edits stay in this browser. Click **Demo mode** to reset the samples.
+
+## Candidates and Account
+
+Open `/candidates` to see applicants grouped by student for the current cycle. **All students** includes preloaded profiles across cycles. Use **Applications** to confirm a final decision for one application. **Evaluation** shows submitted answers by round and subdomain. Select **Unscored** to work through the queue. A score of zero counts as scored. An active, unpublished Round 1 attempt without a score can be reset from the review drawer.
+
+**Add student** preloads a profile. Student access requires the student onboarding system to link the Firebase UID and complete the username and mobile number. The admin portal does not provision a student sign-in.
+
+In demo mode, search for Aarav Mehta to compare two applications. Open Round 01 in Evaluation to score sample submissions. Use fictional profile details because demo edits persist in local storage.
+
+Live mode requires the Candidates and Account endpoints on `feature/routes`, including `GET /admin/candidates`, `GET /admin/candidates/{user_id}`, the student and application routes, and `GET /admin/applications/{application_id}/responses/round/{round_id}`. The Account page at `/profile` shows the signed-in admin. Logout calls `POST /admin/logout` before Firebase sign-out and clears cached data. The login screen reports if server logout could not be confirmed.
 
 ## Results and Settings
 
-Results uses `GET /admin/results/round/{round_id}`, `GET /admin/results/round/{round_id}/user/{user_id}`, `POST /admin/results/round/{round_id}/application/{application_id}` and `POST /admin/results/round/{round_id}/apply-cutoff`. Score recording and cutoffs require a closed round. Recording a score resets its status to pending.
+Results uses `GET /admin/results/round/{round_id}`, `GET /admin/results/round/{round_id}/user/{user_id}`, `POST /admin/results/round/{round_id}/application/{application_id}` and `POST /admin/results/round/{round_id}/apply-cutoff`. Score recording and cutoffs require a closed round. A new or changed score is pending until the next cutoff. Resubmitting the same score preserves the decision.
 
-Settings reads enrollment options from `GET /config` and sends changed fields to `PUT /admin/flags`. The backend accepts published round numbers as a list and returns `published_rounds` as a comma separated string. The UI reads that string from the response after a save.
+The leaderboard shows the current applicant name alongside the user and application IDs. It ranks scores in descending order. Each subdomain qualifies scores at or above its own cutoff. Older decisions without a saved threshold display “Cutoff not recorded”.
 
-There is no `GET /admin/flags` on the routes branch. Until a save returns the flags, the publication list is unknown. Setting a publication list in this state explicitly replaces the entire list. The UI asks for confirmation. Reloading the page loses the last returned list. A read endpoint would allow the UI to display the current list immediately and refresh it after other admins make changes.
+Settings loads all five controls from the authenticated `GET /admin/flags`. It sends changes to `PUT /admin/flags` with the last saved timestamp in `If-Match` (or `initial` before the first write), then reloads the saved values. A stale edit returns 409. Switching cycles clears publication and preserves the old scores.
 
-The `feature/routes` backend at `dab6cd6` includes `PUT /admin/flags`. The backend files on `feature/frontend` and its local admin entrypoint may still be older. Use the routes branch backend when testing live.
+Publish a closed round after at least one score exists and every recorded score has a final cutoff decision. An interrupted cutoff must be retried for that subdomain. Unpublish before correcting scores, rerunning cutoffs or reopening the round. While unpublished, access to the next round is blocked and active timers continue.
 
-To try Results in demo mode, select Round 01, record a score for application `APP-125` and user `STU-125`, then find the user or apply a cutoff. In Settings, change an enrollment option or publish Round 01 and save. Demo changes stay in the browser.
+For a fresh demo, apply cutoffs in Round 01 for WEB and AIML. Then publish Round 01 in Settings, confirm and check its status on the dashboard. Demo changes stay in the browser.
 
 Run `npm test -- tests/results-settings.spec.ts tests/api-connections.spec.ts` from this directory to exercise the demo flows and mocked HTTP requests. Run `npm run build` to check TypeScript and build the portal.
 
-## Connect to FastAPI
+## Connect to a live FastAPI deployment
 
 1. Copy `.env.example` in this directory to `.env.local`. Set `VITE_DATA_MODE=live`, the API base URL and the Firebase web app settings. Use the same Firebase project as the API. Keep service account credentials and AWS keys on the server.
-2. Enable Google sign-in for the web app. The API checks the email domain and admin membership. This backend snapshot looks up the admin by Firebase UID as the record ID. Both sign-in and session restore require a registered admin response.
-3. Use an existing API or run the local admin-only entrypoint below. Restart Vite after environment changes. Live mode sends writes to the configured backend. There is no fallback to demo data on an API failure.
+2. Enable Google sign-in for the web app. The API checks the email domain and admin membership. Both sign-in and session restore require a registered admin response.
+3. Use an existing API or run the full backend below. Restart Vite after environment changes. Live mode sends writes to the configured backend. There is no fallback to demo data on an API failure.
 
-### Optional local backend
+### Run FastAPI with your own Firebase and DynamoDB settings
 
-The original app at 9fd2697 imports a missing applicant dependency. The development entrypoint loads the existing authenticated admin routers and public configuration independently. It does not alter authentication or provide any sample credentials.
+Use the updated `feature/routes` checkout for FastAPI and `feature/frontend` for Vite. The older Python snapshot on the frontend branch and its admin-only development entrypoint lack the settings endpoints.
 
-From the repository root with the Python virtual environment active, install the root requirements. Configure the root `.env` with `FIREBASE_PROJECT_ID`, an appropriate Firebase credential source, `DYNAMODB_TABLE_NAME`, `AWS_REGION` and an AWS credential source. Set `CORS_ORIGINS` to the UI origin (default http://localhost:8080). Use a development table.
+In the backend checkout, install the Python requirements and configure `.env` with `FIREBASE_PROJECT_ID`, an appropriate Firebase credential source, `DYNAMODB_TABLE_NAME`, `AWS_REGION` and an AWS credential source. Set `CORS_ORIGINS` to the UI origin (default http://localhost:8080). Use a development table.
 
 ```sh
-python -m uvicorn devtools.admin_api:app --env-file .env --port 8000
+python -m uvicorn app.main:app --env-file .env --port 8000
 ```
 
-Check the cycle and flags returned by `GET /config` before editing. The current backend can fall back to environment defaults when the stored APP_FLAGS row includes DynamoDB keys that fail validation. Set `CURRENT_CYCLE`, `ENROLLMENT_OPEN` and `DOMAIN_SELECTION_ENABLED` accordingly.
+Verify that `/docs` lists `GET /admin/counts` as well as both `GET` and `PUT` on `/admin/flags`. Before the first save, the API uses the backend environment defaults.
 
 ## Data and checks
 
 - The dashboard reads enrollment status from `/config` and setup counts from the domain, round and question lists. Students and Admins count all profiles, including preloaded accounts, across cycles. The authenticated `GET /admin/counts` endpoint scans the table once per request. The UI treats these totals as fresh for five minutes. Refresh fetches them immediately.
-- Questions use round, subdomain code and ID together. Use distinct subdomain codes across the catalog. Deleting a subdomain can hide its questions. Check references first.
+- Questions use round, subdomain code and ID together. Use distinct subdomain codes across the catalog. A subdomain with linked applications or questions in any cycle cannot be deleted.
 - `npm run build` checks TypeScript and builds into `dist/`. Configure the static host to return `index.html` on browser routes. Set live mode before building a live deployment. Rollup uses its WebAssembly package to support Windows machines that block the native bundler.
 - `npm test` starts a dedicated demo server on port 8081. Playwright uses installed Chrome by default. Set `BROWSER_CHANNEL=msedge` to use Edge.
-- From the repository root, `python -m unittest devtools.test_admin_api` checks startup and the admin read routes with test doubles.
+- For a connected check, start the two emulators. From the `feature/routes` directory run `python ../../frontend/integration/check_portal.py` using the backend virtual environment. Adjust the script path for other checkout layouts. It uses ports 8001 and 8082 and a disposable table. It checks all operations in the API schema, including writes, reloads, logout and result visibility for a linked test student. It leaves the regular local table unchanged.

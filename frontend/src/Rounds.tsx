@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, Plus, Trash2 } from 'lucide-react'
 import { Album, roundName, Confirm, Modal, PageHeading, RoundBadge } from './ui'
-import { useAction, useApi, useCatalog, useQuestions } from './portal'
+import { useAction, useApi, useCatalog, useQuestions, useSettings } from './portal'
 import type { Round } from './types'
 
 export default function Rounds() {
-  const { rounds } = useCatalog()
+  const { rounds, config } = useCatalog()
+  const settings = useSettings()
   const api = useApi()
   const questions = useQuestions()
   const [params, setParams] = useSearchParams()
@@ -43,7 +44,11 @@ export default function Rounds() {
   function details(r: Round) {
     const count = counts(r.number)
     const verb = r.status === 'draft' ? 'Activate' : r.status === 'active' ? 'Close' : 'Reopen'
-    const blocked = active && active.number !== r.number
+    const published = settings.data?.published_rounds.includes(r.number)
+    const blocked = published ? 'Unpublish results in Settings first'
+      : active && active.number !== r.number ? 'Close the active round first'
+      : r.status === 'closed' && (!settings.isSuccess || settings.data.current_cycle !== config.current_cycle)
+        ? 'Check publication settings before reopening' : undefined
     return (
       <article
         id={'round-' + r.number}
@@ -68,7 +73,7 @@ export default function Rounds() {
           <button
             className="btn primary"
             onClick={() => setConfirm({ round: r, action: verb })}
-            title={blocked ? 'Close the active round first' : undefined}
+            title={blocked}
             disabled={!!blocked}
           >
             {verb}
@@ -126,6 +131,10 @@ export default function Rounds() {
           </button>
         </div>
       )}
+      {settings.isError && <div role="alert" className="load-error">
+        Publication status unavailable.{' '}
+        <button className="btn" onClick={() => void settings.refetch()}>Retry</button>
+      </div>}
       <div className="round-list">{rounds.map(details)}</div>
       {!rounds.length && (
         <div className="panel empty">Create your first draft round to start adding questions.</div>

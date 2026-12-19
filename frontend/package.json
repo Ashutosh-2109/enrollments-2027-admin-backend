@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "vite --mode emulator",
+    "dev:demo": "vite --mode demo",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "playwright test"

@@ -36,6 +36,7 @@
   min-width: 150px;
 }
 .results-table-wrap {
+  container-type: inline-size;
   overflow-x: auto;
 }
 .results-table {
@@ -63,6 +64,18 @@
 .results-table td small {
   display: block;
   margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-identity,
+.results-table .result-applicant,
+.results-table .result-application,
+.results-table .result-subdomain {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.results-table .result-decision small {
+  font-size: 12px;
 }
 .results-table .btn {
   min-height: 34px;
@@ -101,6 +114,13 @@
 .settings-heading {
   margin-bottom: 14px;
 }
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.settings-fields .field { min-width: 0; }
 .settings-panel .page-hint {
   margin-bottom: 12px;
 }
@@ -128,6 +148,44 @@
   .page-head:has(.results-actions) { flex-wrap: wrap; }
   .results-toolbar .field { flex: 1 1 130px; }
   .results-title { width: 100%; }
+}
+@container (min-width: 730px) and (max-width: 950px) {
+  .results-table { font-size: 14px; }
   .results-table th,
-  .results-table td { padding: 12px; }
+  .results-table td { padding: 12px 9px; }
+  .results-table th { font-size: 11px; }
+}
+@container (width < 730px) {
+  .results-table,
+  .results-table tbody { display: block; }
+  .results-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .results-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "applicant rank"
+      "application score"
+      "subdomain score"
+      "decision action";
+    gap: 6px 12px;
+    align-items: center;
+    padding: 16px;
+  }
+  .results-table tbody tr + tr { border-top: 1px solid var(--line); }
+  .results-table td { border: 0; padding: 0; }
+  .result-rank { grid-area: rank; text-align: right; }
+  .result-rank::before { content: "Rank "; }
+  .result-applicant { grid-area: applicant; }
+  .result-application { grid-area: application; color: var(--muted); font-size: 13px; }
+  .result-subdomain { grid-area: subdomain; }
+  .result-score { grid-area: score; text-align: right; }
+  .result-score::before { content: "Score "; }
+  .results-table .result-decision { grid-area: decision; margin-top: 6px; white-space: normal; }
+  .result-action { grid-area: action; margin-top: 6px; }
 }

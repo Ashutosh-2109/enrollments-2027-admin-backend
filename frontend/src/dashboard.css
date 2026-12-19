@@ -296,6 +296,13 @@ a.stat:hover {
   font-size: 16px;
   font-weight: 650;
 }
+.published-label {
+  display: block;
+  font-size: 12px;
+  color: #146b4a;
+  line-height: 1.25;
+  margin-top: 2px;
+}
 .track-count {
   font-size: 14px;
   color: var(--muted);

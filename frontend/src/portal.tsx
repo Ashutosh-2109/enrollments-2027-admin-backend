@@ -36,6 +36,16 @@ export function useCatalog() {
   return useSetup().data!
 }
 
+export function useSettings() {
+  const api = useApi()
+  const { config } = useCatalog()
+  return useQuery({
+    queryKey: ['settings', config.current_cycle],
+    queryFn: () => api.settings(),
+    staleTime: 0,
+  })
+}
+
 export function useQuestions(round?: number, subdomain?: string) {
   const api = useApi()
   const { config } = useCatalog()

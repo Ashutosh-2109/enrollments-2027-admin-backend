@@ -12,6 +12,8 @@ import {
   Settings as SettingsIcon,
   Shapes,
   Trophy,
+  Users,
+  CircleUserRound,
   X,
 } from 'lucide-react'
 import { useSession, useSetup } from './portal'
@@ -22,14 +24,19 @@ import Rounds from './Rounds'
 import Questions from './Questions'
 import Results from './Results'
 import Settings from './Settings'
+import Candidates from './Candidates'
+import Profile from './Profile'
+import { localBackend } from './runtime'
 
 const links = [
   { url: '/', title: 'Dashboard', icon: LayoutGrid, section: 'Overview' },
   { url: '/domains', title: 'Domains', icon: Shapes, section: 'Recruitment setup' },
   { url: '/rounds', title: 'Rounds', icon: ListMusic },
   { url: '/questions', title: 'Question bank', icon: BookOpen },
-  { url: '/results', title: 'Results', icon: Trophy, section: 'Evaluation' },
+  { url: '/candidates', title: 'Candidates', icon: Users, section: 'Evaluation' },
+  { url: '/results', title: 'Results', icon: Trophy },
   { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
+  { url: '/profile', title: 'Account', icon: CircleUserRound },
 ]
 export default function Shell() {
   const { data, error, isFetching, refetch } = useSetup()
@@ -48,7 +55,7 @@ export default function Shell() {
   useEffect(() => {
     showSidebar(false)
     window.scrollTo(0, 0)
-    document.title = (links.find((item) => item.url === pathname)?.title || 'Dashboard') + ' · IEEE-CS Admin'
+    document.title = (links.find((item) => pathname === item.url || pathname.startsWith(item.url + '/'))?.title || 'Dashboard') + ' · IEEE-CS Admin'
   }, [pathname])
   useEffect(() => {
     if (sidebar) mobileNav.current?.showModal()
@@ -140,6 +147,7 @@ export default function Shell() {
             </span>
           )}
           <div className="spacer" />
+          {localBackend && <span className="demo-link" title="Local FastAPI and DynamoDB. Use test data only.">Local API</span>}
           {demo && (
             <button className="demo-link" onClick={() => show('demo')}>
               Demo mode
@@ -154,6 +162,7 @@ export default function Shell() {
             <div className="profile-menu">
               <strong>{admin.name}</strong>
               <small>{admin.email}</small>
+              <Link to="/profile" onClick={() => { profile.current!.open = false }}><CircleUserRound /> My account</Link>
               {demo && (
                 <button
                   onClick={() => {
@@ -192,7 +201,9 @@ export default function Shell() {
               <Route path="/domains" element={<Domains />} />
               <Route path="/rounds" element={<Rounds />} />
               <Route path="/questions" element={<Questions />} />
-              <Route path="/results" element={<Results />} />
+              <Route path="/candidates/:tab?" element={<Candidates key={data.config.current_cycle + pathname} />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/results" element={<Results key={data.config.current_cycle} />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -248,6 +259,14 @@ export default function Shell() {
             <p>
               <Link to="/rounds">4. Activate the round</Link> Close any active round first. Review the
               questions before activation. Only draft questions can be deleted.
+            </p>
+            <p>
+              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Close the round, filter by
+              unscored submissions and save a score for each application.
+            </p>
+            <p>
+              <Link to="/results">6. Apply cutoffs</Link> Check each subdomain before publishing in Settings.
+              Record final decisions separately under Candidates → Applications.
             </p>
           </div>
         </Modal>

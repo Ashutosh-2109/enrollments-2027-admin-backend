@@ -39,7 +39,6 @@ export type QuestionInput = Omit<Question, 'id' | 'cycle' | 'round_number' | 'su
 export interface Config {
   current_cycle: number
   flags: { enrollment_open: boolean; domain_selection_enabled: boolean }
-  published_rounds?: number[]
 }
 
 export interface RoundResult {
@@ -47,8 +46,10 @@ export interface RoundResult {
   round_number: number
   application_id: string
   user_id: string | null
+  applicant_name: string | null
   subdomain_code: string | null
   score: number
+  cutoff: number | null
   status: 'pending' | 'qualified' | 'disqualified'
 }
 
@@ -62,20 +63,55 @@ export interface CutoffResult {
 }
 
 export interface EnrollmentSettings {
+  current_cycle: number
+  quiz_grace_seconds: number
   enrollment_open: boolean
   domain_selection_enabled: boolean
   published_rounds: number[]
+  last_modified_at?: string | null
 }
 
-export type SettingsSnapshot = Omit<EnrollmentSettings, 'published_rounds'> & {
-  published_rounds: number[] | null
-}
+export type SettingsPatch = Partial<Omit<EnrollmentSettings, 'last_modified_at'>>
 
 export interface Admin {
   id: string
   name: string
   email: string
+  created_at?: string
+  last_modified_at?: string
 }
+
+export type StudentInput = { name: string; email: string; reg_no: string; mobile_no: string }
+export type Student = Omit<StudentInput, 'mobile_no'> & { id: string; mobile_no: string | null; username?: string | null }
+export type Decision = 'in_progress' | 'accepted' | 'rejected'
+export type Application = {
+  id: string
+  user_id: string
+  domain_code: string
+  subdomain_code: string
+  status: Decision
+  cycle: number
+}
+export type Candidate = { user_id: string; user: Student | null; applications: Application[]; cycle: number }
+export type Summary = Application & { user: Student | null }
+type Attempt = { started_at: string; expires_at: string | null; question_ids: string[] }
+type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff'>
+export type Detail = Summary & {
+  rounds: { number: number; status: Round['status']; attempt: Attempt | null; result: Score | null }[]
+}
+export type Submission = Summary & {
+  responses: { id: string; question: Question | null; response: string }[]
+  result: Score | null
+}
+export type Review = Submission & {
+  round_number: number
+  round_status: Round['status']
+  attempt: Attempt | null
+  published: boolean
+  can_score: boolean
+}
+export type Filters = Record<string, string>
+export type Page<T> = { items: T[]; page: number; total_pages: number; total: number; page_size: number }
 
 export interface AccountCounts {
   students: number
@@ -84,6 +120,18 @@ export interface AccountCounts {
 
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
+  logout(): Promise<void>
+  candidates(filters: Filters): Promise<Page<Candidate>>
+  candidate(id: string): Promise<Candidate>
+  students(filters: Filters): Promise<Page<Student>>
+  saveStudent(input: Partial<StudentInput>, id?: string): Promise<Student>
+  deleteStudent(id: string): Promise<void>
+  applications(filters: Filters): Promise<Page<Summary>>
+  application(id: string): Promise<Detail>
+  decide(id: string, status: Decision, expected: Decision): Promise<void>
+  submissions(round: number, filters: Filters): Promise<Page<Submission>>
+  review(id: string, round: number): Promise<Review>
+  resetQuiz(id: string): Promise<void>
   config(): Promise<Config>
   counts(): Promise<AccountCounts>
   domains(): Promise<Domain[]>
@@ -102,8 +150,8 @@ export interface Api {
   userResults(round: number, userId: string): Promise<RoundResult[]>
   saveResult(round: number, applicationId: string, userId: string, score: number): Promise<void>
   applyCutoff(round: number, subdomain: string, cutoff: number): Promise<CutoffResult>
-  settings(): Promise<SettingsSnapshot>
-  saveSettings(settings: Partial<EnrollmentSettings>): Promise<EnrollmentSettings>
+  settings(): Promise<EnrollmentSettings>
+  saveSettings(settings: SettingsPatch, version?: string | null): Promise<EnrollmentSettings>
 }
 
 export class ApiError extends Error {

@@ -102,7 +102,8 @@ small {
 .refresh,
 .all-link,
 .nav-foot button,
-.profile-menu button {
+.profile-menu button,
+.profile-menu a {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -145,6 +146,7 @@ small {
 }
 .icon-btn:hover:not(:disabled),
 .profile-menu button:hover,
+.profile-menu a:hover,
 .nav-foot button:hover {
   background: #eeece4;
 }
@@ -364,7 +366,7 @@ nav a.active {
   border-bottom: 1px solid var(--line);
   margin: 2px 0 6px;
 }
-.profile-menu button {
+.profile-menu button, .profile-menu a {
   justify-content: flex-start;
   padding: 10px 6px;
   border-radius: 7px;
@@ -373,6 +375,14 @@ nav a.active {
 .profile-menu svg {
   width: 16px;
   height: 16px;
+}
+@media (max-height: 960px) {
+  nav .eyebrow { margin-top: 19px; margin-bottom: 7px; }
+  nav a { min-height: 40px; margin-bottom: 3px; padding-block: 8px; }
+  .nav-foot .cassette { width: 110px; margin-bottom: 10px; }
+}
+@media (max-height: 820px) {
+  .nav-foot .cassette { display: none; }
 }
 .content {
   padding: clamp(24px, 3.4vh, 40px) var(--gutter) 44px;

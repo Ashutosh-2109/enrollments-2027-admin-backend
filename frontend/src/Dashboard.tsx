@@ -15,11 +15,12 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCatalog, useQuestions, useSession } from './portal'
+import { useCatalog, useQuestions, useSession, useSettings } from './portal'
 import { Album, roundName, AllLink, PageHeading, RoundBadge } from './ui'
 
 export default function Dashboard() {
-  const { domains, rounds } = useCatalog()
+  const { domains, rounds, config } = useCatalog()
+  const settings = useSettings()
   const { api, notify } = useSession()
   const counts = useQuery({
     queryKey: ['account-counts'],
@@ -141,7 +142,12 @@ export default function Dashboard() {
               return (
                 <Link key={r.number} className="track" to={'/rounds?round=' + r.number}>
                   <Album number={r.number} />
-                  <strong>{roundName(r.number)}</strong>
+                  <strong>
+                    {roundName(r.number)}
+                    {r.status === 'closed' && settings.isSuccess && settings.data.current_cycle === config.current_cycle &&
+                      settings.data.published_rounds.includes(r.number) &&
+                      <small className="published-label">Results published</small>}
+                  </strong>
                   <span className="track-count">
                     {count ?? '—'} question{count === 1 ? '' : 's'}
                   </span>

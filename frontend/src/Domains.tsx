@@ -172,7 +172,7 @@ export default function Domains() {
             onClose={close}
             description={
               parent
-                ? 'This removes the subdomain from the catalog. Check for linked questions and applications first.'
+                  ? 'This removes the subdomain from the catalog. Linked questions or applications in any cycle will block deletion.'
                 : 'This permanently removes the domain. Remove its subdomains first.'
             }
             pending={pending}

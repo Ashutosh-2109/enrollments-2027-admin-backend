@@ -35,6 +35,17 @@ test('manage a domain and its children, then verify the dashboard', async ({ pag
   await expect(card).toHaveCount(0)
 })
 
+test('referenced subdomains stay in the catalog', async ({ page }) => {
+  await page.goto('/domains?expanded=1')
+  const remove = page.getByRole('button', { name: 'Delete Web Development' })
+  await remove.click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('applications or questions on file')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.reload()
+  await expect(remove).toBeVisible()
+})
+
 test('round lifecycle, draft deletion and refreshed dashboard', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('link', { name: 'Create round' }).click()
@@ -86,7 +97,7 @@ test('student and admin cards appear below setup totals and above rounds', async
 test('responsive layouts', async ({ page }, testInfo) => {
   for (const width of [1440, 1024, 390, 340]) {
     await page.setViewportSize({ width, height: width > 700 ? 920 : 844 })
-    for (const path of ['/', '/domains', '/rounds', '/questions']) {
+    for (const path of ['/', '/domains', '/rounds', '/questions', '/results', '/candidates', '/candidates/evaluation', '/profile']) {
       await page.goto(path)
       await expect(page.locator('main h1')).toBeVisible()
       await page.evaluate(async () => {
@@ -95,6 +106,11 @@ test('responsive layouts', async ({ page }, testInfo) => {
       await expect
         .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
         .toBeLessThanOrEqual(width)
+      if (path === '/results') {
+        const table = page.locator('.results-table-wrap')
+        await expect(table.locator('.result-applicant strong').first()).toBeVisible()
+        expect(await table.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+      }
       if (process.env.CAPTURE) {
         await page.screenshot({
           path: testInfo.outputPath((path.slice(1) || 'dashboard') + width + '.png'),

@@ -10,8 +10,8 @@ import { createApi } from './api'
 import { Portal } from './portal'
 import { ApiError, type Api, type Admin } from './types'
 import Shell from './Shell'
+import { localBackend, mode } from './runtime'
 
-const mode = import.meta.env.VITE_DATA_MODE || 'demo'
 const demo = mode === 'demo'
 type Account = { admin: Admin; api: Api }
 const demoApi = createApi(null)
@@ -61,8 +61,8 @@ function App() {
       else void enterDemo()
       return
     }
-    if (mode !== 'live') {
-      setState('Set VITE_DATA_MODE to demo or live.')
+    if (!localBackend && mode !== 'live') {
+      setState('Use live or demo mode. Local emulators require the development server.')
       return
     }
     let unsubscribe: (() => void) | undefined
@@ -79,10 +79,24 @@ function App() {
     }
   }, [])
   async function logout() {
-    if (demo) sessionStorage.setItem('demoSignedOut', 'true')
-    else await (await import('./firebase')).logout()
+    if (!state || typeof state === 'string') return
+    setState(undefined)
     window.history.replaceState({}, '', '/')
-    setState(null)
+    let warning = ''
+    if (demo) sessionStorage.setItem('demoSignedOut', 'true')
+    else {
+      try {
+        await state.api.logout()
+      } catch {
+        warning = 'Server logout could not be confirmed. Sign in again to retry.'
+      }
+      try {
+        await (await import('./firebase')).logout()
+      } catch {
+        warning = 'Local sign-out failed. Close this browser before leaving this device.'
+      }
+    }
+    setState(warning || null)
   }
   async function login() {
     setBusy(true)
@@ -118,7 +132,7 @@ function App() {
         ) : (
           <>
             <p>
-              {demo
+              {localBackend ? 'Local FastAPI and DynamoDB with a test admin. Use fictional student details only.' : demo
                 ? 'Explore the portal with sample data saved on this device.'
                 : 'Sign in with your registered admin account.'}
             </p>
@@ -128,7 +142,7 @@ function App() {
               </p>
             )}
             <button className="btn primary" onClick={login} disabled={busy}>
-              {busy ? 'Signing in…' : demo ? 'Open demo' : 'Sign in with Google'}
+              {busy ? 'Signing in…' : localBackend ? 'Sign in as local admin' : demo ? 'Open demo' : 'Sign in with Google'}
             </button>
           </>
         )}
