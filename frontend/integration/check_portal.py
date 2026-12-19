@@ -22,9 +22,11 @@ def main() -> None:
     configure()
     os.environ["DYNAMODB_TEST_ENDPOINT_URL"] = "http://127.0.0.1:18000"
     prepare_auth()
+    prepare_auth("local-god", "god@example.com", "Local Super Admin")
     prepare_auth("local-student-112", "student112@example.com", "Rohan Kapoor")
 
     from app.dependencies import get_database
+    from app.db.repository import QuestionsRepository, RoundQuestionConfigRepository
     from app.main import create_app
     from test_dynamodb_integration import local_database
 
@@ -32,6 +34,13 @@ def main() -> None:
         if get_database().table_name != db.table_name:
             raise RuntimeError("The API must use the disposable test table.")
         seed(db, student_uid="local-student-112")
+        # Exercise mixed grading with an actual student attempt in the disposable table.
+        questions = QuestionsRepository(db)
+        mcq = questions.get_question(2027, 1, "WEB", "WEB-1")
+        questions.create_question(mcq.model_copy(update={"round_number": 2, "id": "WEB-2-mcq"}))
+        configs = RoundQuestionConfigRepository(db)
+        mix = configs.get_config(2027, 2, "WEB")
+        configs.update_config(mix.model_copy(update={"mcq_count": 1}))
         app = create_app()
         routes = {
             (method.upper(), path)

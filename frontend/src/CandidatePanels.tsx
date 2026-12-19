@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Pencil, Trash2 } from 'lucide-react'
-import { useAction, useApi, useCatalog, useSession } from './portal'
+import { Link } from 'react-router-dom'
+import { useAction, useApi, useCatalog, useIsGod, useSession } from './portal'
 import { Album, Confirm, Drawer, Modal, roundName } from './ui'
 import type { Decision, Review, Student, StudentInput } from './types'
 
@@ -50,6 +51,7 @@ export function StudentForm({ student, close, saved }: {
 }
 
 export function ProfilePanel({id, close, open}: Panel & {open: (id: string) => void}) {
+  const isGod = useIsGod()
   const api = useApi()
   const client = useQueryClient()
   const {config} = useCatalog()
@@ -72,7 +74,7 @@ export function ProfilePanel({id, close, open}: Panel & {open: (id: string) => v
       <dl><dt>Student ID</dt><dd>{id}</dd>
         <dt>Registration</dt><dd>{user?.reg_no || '—'}</dd><dt>Email</dt><dd>{user?.email || '—'}</dd>
         <dt>Mobile</dt><dd>{user?.mobile_no || '—'}</dd></dl>
-      {user && <div className="candidate-actions">
+      {isGod && user && <div className="candidate-actions">
         <button className="btn" onClick={() => setMode('edit')}><Pencil size={16}/> Edit profile</button>
         {!data.applications.length && <button className="btn" onClick={() => setMode('delete')}><Trash2 size={16}/> Delete student</button>}
       </div>}
@@ -82,14 +84,15 @@ export function ProfilePanel({id, close, open}: Panel & {open: (id: string) => v
         <span>{a.domain_code} / {a.subdomain_code}<small>{a.id}</small></span>
         <span className={'decision ' + a.status}>{decisionLabels[a.status]}</span><ArrowUpRight size={16}/>
       </button>)}
-      {mode === 'edit' && user && <StudentForm student={user} close={() => setMode(undefined)} saved={() => setMode(undefined)}/>}
-      {mode === 'delete' && <Confirm title="Delete student?" description={'Permanently remove the profile for ' + user?.name + '?'}
+      {isGod && mode === 'edit' && user && <StudentForm student={user} close={() => setMode(undefined)} saved={() => setMode(undefined)}/>}
+      {isGod && mode === 'delete' && <Confirm title="Delete student?" description={'Permanently remove the profile for ' + user?.name + '?'}
         pending={action.pending} error={action.error} onClose={() => {action.clear(); setMode(undefined)}} onConfirm={remove}/>}
     </div>}
   </Drawer>
 }
 
 export function ApplicationPanel({id, close, review}: Panel & {review: (id: string, n: number) => void}) {
+  const isGod = useIsGod()
   const api = useApi()
   const {config} = useCatalog()
   const action = useAction()
@@ -101,10 +104,11 @@ export function ApplicationPanel({id, close, review}: Panel & {review: (id: stri
       <div><h2>{data.user?.name ?? data.user_id}</h2><small>{id} · {data.domain_code} / {data.subdomain_code}</small></div>
       <h3>Final decision</h3>
       <p>Round scores and cutoffs are separate from this decision.</p>
-      <div className="candidate-actions">{(Object.keys(decisionLabels) as Decision[]).map(status =>
+      {isGod ? <div className="candidate-actions">{(Object.keys(decisionLabels) as Decision[]).map(status =>
         <button className={'btn' + (status === data.status ? ' primary' : '')} aria-pressed={status === data.status}
           key={status} disabled={status === data.status} onClick={() => setChange({from: data.status, to: status})}>
           {decisionLabels[status]}</button>)}</div>
+        : <div><span className={'decision ' + data.status}>{decisionLabels[data.status]}</span></div>}
       <h3>Round history</h3>
       {!data.rounds.length && <p>No rounds configured.</p>}
       {data.rounds.map(r => <button className="track-link" key={r.number} onClick={() => review(id, r.number)}>
@@ -112,7 +116,7 @@ export function ApplicationPanel({id, close, review}: Panel & {review: (id: stri
           <small>{r.result ? 'Score ' + r.result.score + ' · ' + r.result.status : r.attempt ? 'Attempt started' : 'No attempt'}</small>
         </span><ArrowUpRight size={18}/>
       </button>)}
-      {change && <Confirm title="Change final decision?" confirmLabel="Confirm decision" pending={action.pending}
+      {isGod && change && <Confirm title="Change final decision?" confirmLabel="Confirm decision" pending={action.pending}
         description={id + ' · ' + (data.user?.name || data.user_id) + ' — ' + decisionLabels[change.from] + ' → ' + decisionLabels[change.to]}
         error={action.error} onClose={() => {action.clear(); setChange(undefined)}} onConfirm={async () => {
           if (await action.run(() => api.decide(id, change.to, change.from), 'Decision updated')) setChange(undefined)
@@ -121,7 +125,8 @@ export function ApplicationPanel({id, close, review}: Panel & {review: (id: stri
   </Drawer>
 }
 
-export function ReviewPanel({id, number, close, next}: Panel & {number: number; next?: () => void}) {
+export function ReviewPanel({id, number, close, next, evaluation}: Panel & {number: number; next?: () => void; evaluation: boolean}) {
+  const isGod = useIsGod()
   const api = useApi()
   const {config} = useCatalog()
   const query = useQuery({queryKey: ['review', config.current_cycle, id, number], queryFn: () => api.review(id, number), staleTime: 0})
@@ -129,7 +134,14 @@ export function ReviewPanel({id, number, close, next}: Panel & {number: number; 
   const [confirm, setConfirm] = useState<'discard' | 'reset'>()
   const action = useAction()
   const row = query.data
-  const dirty = draft !== undefined && draft !== String(row?.result?.score ?? '')
+  const grade = row?.mcq_grade
+  const mixed = !!grade?.written_questions
+  const saved = mixed ? row?.result?.written_score : row?.result?.score
+  const canScore = row?.can_score && (isGod || (evaluation && !row.result && row.responses.length > 0))
+  const fixed = !isGod && !!grade && !mixed
+  const dirty = canScore && draft !== undefined && draft !== String(saved ?? '')
+  const ready = canScore && (fixed || (dirty && draft !== ''))
+  const value = draft ?? saved ?? (grade && !mixed ? grade.earned : '')
   useEffect(() => {
     if (!dirty) return
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
@@ -140,8 +152,11 @@ export function ReviewPanel({id, number, close, next}: Panel & {number: number; 
     if (!action.pending) dirty ? setConfirm('discard') : close()
   }
   async function save(r: Review) {
-    if (draft === undefined || !draft || !dirty || !r.can_score) return
-    if (await action.run(() => api.saveResult(number, id, r.user_id, Number(draft)), 'Score saved')) {
+    if (!ready) return
+    const record = () => isGod
+      ? api.saveResult(number, id, r.user_id, Number(value), mixed ? 'written' : 'total')
+      : api.firstScore(r, Number(value))
+    if (await action.run(record, 'Score saved')) {
       setDraft(undefined)
       if (next) next()
       else close()
@@ -150,31 +165,48 @@ export function ReviewPanel({id, number, close, next}: Panel & {number: number; 
   return <Drawer title={'Review · ' + roundName(number)} onClose={dismiss}>
     {!row ? <Load query={query}/> : <div className="form-stack candidate-detail">
       <div><h2>{row.user?.name || row.user_id}</h2><small>{row.id} · {row.subdomain_code} · {row.round_status}</small></div>
+      {grade && <div className="mcq-summary">
+        <strong>MCQ marks</strong><strong>{grade.earned} / {grade.possible}</strong>
+        <small>1 mark per correct answer. Wrong and skipped answers earn 0.</small>
+      </div>}
       <h3>Answers ({row.responses.length}{row.attempt ? ' of ' + row.attempt.question_ids.length : ''})</h3>
       {row.responses.length === 0 && <p>No answers submitted.</p>}
       {row.responses.map(({id: key, question, response}, i) => {
         const answer = (text: string) => question?.options?.[text] ? text + ' · ' + question.options[text] : text
         return <article className="answer" key={key}>
           <strong>{i + 1}. {question?.question || 'Question unavailable · ' + key}</strong>
+          {question?.type === 'mcq' && row.attempt?.question_ids.includes(key) &&
+            <span className={'decision answer-mark ' + (response === question.correct ? 'accepted' : 'rejected')}>
+              {response === question.correct ? 'Correct · +1' : 'Incorrect · 0'}
+            </span>}
           <small>Submitted answer</small><p>{answer(response)}</p>
           {question?.correct && <><small>Correct answer</small><p>{answer(question.correct)}</p></>}
         </article>
       })}
       {row.result && <p>Saved score <strong>{row.result.score}</strong> · {row.result.status}
         {row.result.cutoff != null && ' · Cutoff ' + row.result.cutoff}</p>}
-      {row.can_score ? <form className="form-stack" onSubmit={e => {e.preventDefault(); void save(row)}}>
-        <label className="field">Score<input type="number" min="0" max="9999.9" step="any" required
-          value={draft ?? row.result?.score ?? ''} onChange={e => setDraft(e.target.value)}/></label>
-        {row.result && <p>Changing the score resets qualification to pending.</p>}
+      {canScore ? <form className="form-stack" onSubmit={e => {e.preventDefault(); void save(row)}}>
+        {!isGod && <p>Only a super admin can change the score once you save it.</p>}
+        {isGod && grade && !mixed && !row.result && <p>Use Grade MCQs in Evaluation to score this round. Editing the score here saves a manual override.</p>}
+        <label className="field">{mixed ? 'Written marks' : 'Score'}<input type="number" min="0"
+          max={9999.9 - (grade && mixed ? grade.possible : 0)} step="any" required
+          readOnly={fixed} value={value} onChange={e => setDraft(e.target.value)}/></label>
+        {mixed && grade && <p>MCQs contribute {grade.earned} marks. {value !== '' &&
+          <strong>Total score {Number((grade.earned + Number(value)).toFixed(10))}</strong>}</p>}
+        {row.result && <p>{grade && !mixed && 'An edit overrides automatic scoring. '}Changing the score resets qualification to pending.</p>}
         {action.error && <p role="alert" className="error">{action.error}</p>}
-        <button className="btn primary" disabled={!dirty || action.pending || !draft}>{next ? 'Save and next' : 'Save score'}</button>
+        <button className="btn primary" disabled={!ready || action.pending}>{next ? 'Save and next' : 'Save score'}</button>
       </form> : <p className="settings-notice">{row.published ? 'Published results are locked.' :
-        row.round_status === 'closed' ? 'Scoring is paused while a cutoff is in progress.' : 'Scoring opens after the round closes.'}</p>}
-      {number === 1 && row.round_status === 'active' && !row.published && row.attempt && !row.result &&
+        !isGod && row.result ? 'Only a super admin can edit a saved score.' :
+        !isGod && !row.responses.length ? 'Only submitted answers can be scored.' :
+        !isGod && !evaluation && row.can_score ?
+          <Link to={'/candidates/evaluation?round=' + number + '&review=' + encodeURIComponent(id)}>Open Evaluation to enter the first score</Link> :
+        row.round_status === 'closed' ? 'Scoring is paused during grading or cutoff processing.' : 'Scoring opens after the round closes.'}</p>}
+      {isGod && number === 1 && row.round_status === 'active' && !row.published && row.attempt && !row.result &&
         <button className="btn" onClick={() => setConfirm('reset')}>Reset quiz</button>}
       {confirm === 'discard' && <Confirm title="Discard unsaved score?" description="Your changes will be lost."
         confirmLabel="Discard" pending={false} onClose={() => setConfirm(undefined)} onConfirm={close}/>}
-      {confirm === 'reset' && <Confirm title="Reset quiz?" description={'Delete the timer, assignment and all answers for ' + id + ' so the student can retry Round 01?'}
+      {isGod && confirm === 'reset' && <Confirm title="Reset quiz?" description={'Delete the timer, assignment and all answers for ' + id + ' so the student can retry Round 01?'}
         confirmLabel="Reset attempt" pending={action.pending} error={action.error} onClose={() => {action.clear(); setConfirm(undefined)}}
         onConfirm={async () => {if (await action.run(() => api.resetQuiz(id), 'Attempt reset')) close()}}/>}
     </div>}

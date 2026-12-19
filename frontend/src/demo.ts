@@ -1,6 +1,6 @@
 import { ApiError, type Api, type CatalogItem, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
 
-import type { Decision, Filters, Review, Student, Summary } from './types'
+import type { Admin, Decision, Filters, Review, Student, Summary } from './types'
 
 const cycle = 2027
 const key = 'ieeecs.admin.demo.v1'
@@ -22,6 +22,7 @@ type CycleData = {
   results: RoundResult[]
 }
 type State = CycleData & {
+  admins?: Admin[]
   profiles?: Record<string, Student | null>
   decisions?: Record<string, Decision>
   resets?: string[]
@@ -313,14 +314,40 @@ function demoReview(state: State, app: Summary, number: number): Review {
     (number === 2 && ['APP-104', 'APP-108'].includes(app.id))
   const id = app.subdomain_code + '-' + number
   const question = state.questions.find(q => q.round_number === number && q.id === id) ?? null
-  const response = number === 1 ? (app.subdomain_code === 'CC' ? 'B' : 'C') :
+  const response = number === 1 ? (app.id === 'APP-126' ? 'A' : app.subdomain_code === 'CC' ? 'B' : 'C') :
     app.subdomain_code === 'CC' ? 'I used a sliding window and stored each character’s last index.' :
       'I built the form with mobile breakpoints, inline validation and a confirmation screen.'
   return { ...app, result, published, round_number: number, round_status: round.status,
+    mcq_grade: submitted && question?.type === 'mcq'
+      ? { earned: Number(response === question.correct), possible: 1, written_questions: 0 } : null,
     can_score: round.status === 'closed' && !published,
     attempt: submitted ? { started_at: '2027-01-12T09:00:00Z', expires_at: null, question_ids: [id] } : null,
     responses: submitted ? [{ id, question, response }] : [] }
 }
+
+function gradeDemoRound(state: State, number: number) {
+  requireUnpublished(state, number)
+  if (findRound(state, number).status !== 'closed') throw new ApiError(409, 'Close the round first.')
+  for (const app of demoApps(state)) {
+    const { mcq_grade: grade, result } = demoReview(state, app, number)
+    if (!grade || grade.written_questions || (result && result.mcq_score == null)) continue
+    if (result?.mcq_score === grade.earned) continue
+    const marks = { score: grade.earned, mcq_score: grade.earned, status: 'pending' as const, cutoff: null }
+    if (result) Object.assign(result, marks)
+    else state.results.push({
+      ...marks, cycle: app.cycle, round_number: number, application_id: app.id,
+      applicant_name: app.user?.name ?? null, user_id: app.user_id, subdomain_code: app.subdomain_code,
+    })
+  }
+}
+
+const demoAdmins: Admin[] = [
+  {id: 'demo', name: 'Demo Admin', email: 'admin@example.com', role: 'god'},
+  ...Array.from({length: 11}, (_, i) => ({
+    id: 'reviewer-' + (i + 1), name: 'Reviewer ' + (i + 1), email: 'reviewer' + (i + 1) + '@example.com',
+    role: 'admin' as const, last_modified_at: '2027-01-01T00:00:00Z',
+  })),
+]
 
 export const demoApi: Api = {
   async logout() {},
@@ -402,7 +429,25 @@ export const demoApi: Api = {
     write(state)
   },
   async login() {
-    return { id: 'demo', name: 'Demo Admin', email: 'admin@example.com' }
+    return demoAdmins[0]
+  },
+  async admins() {
+    return read().admins ?? demoAdmins
+  },
+  async changeRole(target, role) {
+    const state = read()
+    state.admins ??= demoAdmins.map(record => ({...record}))
+    const admin = required(state.admins.find(a => a.id === target.id), 'Admin')
+    if (admin.id === 'demo' || target.last_modified_at !== admin.last_modified_at)
+      throw new ApiError(409, 'Cannot change this role. Refresh and try again.')
+    admin.role = role
+    admin.last_modified_at = new Date().toISOString()
+    write(state)
+  },
+  async firstScore(review, score) {
+    const latest = await demoApi.review(review.id, review.round_number)
+    if (latest.result || !latest.responses.length) throw new ApiError(409, 'This submission cannot be scored.')
+    await demoApi.saveResult(review.round_number, review.id, review.user_id, score)
   },
   async config() {
     const { current_cycle, enrollment_open, domain_selection_enabled } = read().settings
@@ -482,6 +527,12 @@ export const demoApi: Api = {
       throw new ApiError(409, 'Close the active round before starting another one.')
     }
     round.status = status
+    if (status === 'closed') gradeDemoRound(state, number)
+    write(state)
+  },
+  async gradeMcqs(number) {
+    const state = read()
+    gradeDemoRound(state, number)
     write(state)
   },
   async deleteRound(number) {
@@ -568,6 +619,8 @@ export const demoApi: Api = {
     if (result) {
       if (result.score === score) return
       result.score = score
+      result.mcq_score = null
+      result.written_score = null
       result.status = 'pending'
       result.cutoff = null
     } else {

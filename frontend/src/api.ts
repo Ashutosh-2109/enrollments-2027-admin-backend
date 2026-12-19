@@ -6,6 +6,12 @@ import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Do
 export { ApiError, type Api } from './types'
 
 const messages: Record<string, string> = {
+  permission_denied: 'Your role does not allow this action. Refresh to see your current access.',
+  admin_role_changed: 'This role changed while you were editing. Review the current role and try again.',
+  cannot_change_own_role: 'Ask another super admin to change your role.',
+  score_already_recorded: 'This submission has already been scored. Only a super admin can change it.',
+  no_submitted_answers: 'This application has no submitted answers to score.',
+  mcq_score_fixed: 'MCQ marks are calculated automatically.',
   session_ended: 'This session has ended. Sign in again.',
   user_has_applications: 'This student has applications on file and cannot be deleted.',
   user_already_exists: 'That email or registration number is already in use.',
@@ -27,6 +33,9 @@ const messages: Record<string, string> = {
   round_not_draft: 'Only draft rounds allow this action.',
   flags_changed: 'Another admin updated the settings. Review the latest values before saving again.',
   round_not_closed: 'Close the round before scoring, applying cutoffs or publishing results.',
+  grading_in_progress: 'Finish MCQ grading in Candidates → Evaluation before continuing.',
+  cutoff_in_progress: 'Finish the current cutoff before grading MCQs.',
+  mixed_attempt_required: 'The assigned questions changed. Refresh the review before scoring.',
   round_has_no_results: 'Record scores and apply cutoffs before publishing this round.',
   round_has_pending_results: 'Apply the cutoff for every subdomain with pending scores before publishing.',
   round_published: 'Unpublish the round in Settings before changing scores, applying cutoffs or reopening it.',
@@ -103,7 +112,10 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     }
     if (response.status === 204) return undefined as T
     const data = await response.json().catch(() => null)
-    if (!response.ok) throw new ApiError(response.status, detailMessage(data?.detail, response.status))
+    if (!response.ok) {
+      if (data?.detail === 'permission_denied') window.dispatchEvent(new Event('refresh-access'))
+      throw new ApiError(response.status, detailMessage(data?.detail, response.status), data?.detail)
+    }
     if (data === null) throw new ApiError(502, 'Unexpected server response. Check the API address.')
     return data
   }
@@ -121,6 +133,10 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
       return write('/admin/logout', 'POST')
     },
     candidates: filters => list<Candidate>('candidates', filters),
+    admins: () => request<Admin[]>('/admin/admins'),
+    changeRole: (target, role) => write('/admin/admins/' + segment(target.id) + '/role', 'PUT', {
+      role, last_modified_at: target.last_modified_at,
+    }),
     candidate: id => request<Candidate>('/admin/candidates/' + segment(id)),
     students: filters => list<Student>('users', filters),
     saveStudent: (value, id) => id
@@ -140,7 +156,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
       )
       // The sign-in endpoint can report a denied login in a successful HTTP response.
       if (data.status !== 'registered' || !data.user) throw new ApiError(403, messages.not_listed)
-      return data.user
+      return { ...data.user, role: data.user.role === 'god' ? 'god' : 'admin' }
     },
     config: () => request<Config>('/config'),
     counts: () => request<AccountCounts>('/admin/counts'),
@@ -166,6 +182,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
 
     createRound: (number) => write(`/admin/round/${number}`, 'POST'),
     updateRound: (number, status) => write(`/admin/round/${number}`, 'PUT', { status }),
+    gradeMcqs: number => write(`/admin/round/${number}`, 'PUT', { status: 'closed', grade_mcqs: true }),
     deleteRound: (number) => write(`/admin/round/${number}`, 'DELETE'),
 
     saveQuestion(value, id) {
@@ -180,10 +197,15 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     results: (round) => request<RoundResult[]>(`/admin/results/round/${round}`),
     userResults: (round, userId) =>
       request<RoundResult[]>(`/admin/results/round/${round}/user/${segment(userId)}`),
-    saveResult: (round, applicationId, userId, score) =>
+    saveResult: (round, applicationId, userId, score, kind) =>
       write(`/admin/results/round/${round}/application/${segment(applicationId)}`, 'POST', {
         user_id: userId,
-        score,
+        ...(kind === 'written' ? { written_score: score } : { score }),
+      }),
+    firstScore: (review, score) =>
+      write(application(review.id) + '/responses/round/' + review.round_number + '/score', 'POST', {
+        user_id: review.user_id,
+        ...(review.mcq_grade?.written_questions ? { written_score: score } : { score }),
       }),
     applyCutoff: (round, subdomain, cutoff) =>
       request<CutoffResult>(`/admin/results/round/${round}/apply-cutoff`, 'POST', { subdomain, cutoff }),

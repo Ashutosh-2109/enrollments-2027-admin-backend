@@ -27,10 +27,14 @@ if (localBackend) {
 }
 const provider = new GoogleAuthProvider()
 provider.setCustomParameters({ prompt: 'select_account' })
-export async function signIn() {
+export async function signIn(asLocalGod = false) {
   if (localBackend) {
     // Firebase Auth Emulator's test Google identity, provisioned by devtools.local_api.
-    const identity = JSON.stringify({sub: 'local-admin', email: 'admin@example.com', email_verified: true})
+    const identity = JSON.stringify({
+      sub: asLocalGod ? 'local-god' : 'local-admin',
+      email: asLocalGod ? 'god@example.com' : 'admin@example.com',
+      email_verified: true,
+    })
     await signInWithCredential(auth, GoogleAuthProvider.credential(identity))
     return
   }

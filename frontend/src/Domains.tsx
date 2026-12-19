@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, Pencil, Plus, Trash2 } from 'lucide-react'
-import { useAction, useApi, useCatalog } from './portal'
+import { useAction, useApi, useCatalog, useIsGod } from './portal'
 import { Confirm, Drawer, Modal, PageHeading } from './ui'
 import type { CatalogItem, Domain } from './types'
 
@@ -10,6 +10,7 @@ const palette = ['purple', 'pink', 'peach', 'mint']
 const colors: Record<string, string> = { TECH: 'purple', DESIGN: 'pink', MGMT: 'peach', MANAGEMENT: 'peach' }
 
 export default function Domains() {
+  const isGod = useIsGod()
   const { domains } = useCatalog()
   const api = useApi()
   const [params, setParams] = useSearchParams()
@@ -61,6 +62,7 @@ export default function Domains() {
     }
   }
   function buttons(item: CatalogItem, parent?: Domain) {
+    if (!isGod) return null
     return (
       <div className="row-actions">
         <button
@@ -97,20 +99,20 @@ export default function Domains() {
           </div>
         ))}
         {!d.subdomains.length && <p className="empty">No subdomains yet.</p>}
-        <button className="btn" onClick={() => setEdit({ parent: d })}>
+        {isGod && <button className="btn" onClick={() => setEdit({ parent: d })}>
           <Plus size={16} />
           Add subdomain
-        </button>
+        </button>}
       </div>
     )
   }
   return (
     <>
       <PageHeading title={expanded ? 'Subdomains' : 'Domains'}>
-        <button className="btn primary" onClick={() => setEdit({})}>
+        {isGod ? <button className="btn primary" onClick={() => setEdit({})}>
           <Plus size={18} />
           Add domain
-        </button>
+        </button> : <span className="read-only">Read only</span>}
       </PageHeading>
       <div className="domain-tabs">
         <Link to="/domains" aria-current={!expanded ? 'page' : undefined}>
@@ -120,7 +122,7 @@ export default function Domains() {
           Subdomains
         </Link>
       </div>
-      {!domains.length && <div className="empty panel">Add a domain to start building your catalog.</div>}
+      {!domains.length && <div className="empty panel">No domains yet.</div>}
       <div className="domain-grid">
         {domains.map((d, i) => (
           <article key={d.code} className="panel domain-card">
@@ -151,7 +153,7 @@ export default function Domains() {
                     {!d.subdomains.length && <small>No subdomains yet</small>}
                   </div>
                   <button className="btn" onClick={() => setParams({ manage: d.code })}>
-                    Manage subdomains <ArrowUpRight size={16} />
+                    {isGod ? 'Manage' : 'View'} subdomains <ArrowUpRight size={16} />
                   </button>
                 </>
               )}
@@ -165,7 +167,7 @@ export default function Domains() {
           {children(current)}
         </Drawer>
       )}
-      {dialog &&
+      {isGod && dialog &&
         (dialog.remove ? (
           <Confirm
             title={'Delete ' + item?.name + '?'}

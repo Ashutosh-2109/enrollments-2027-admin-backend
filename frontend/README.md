@@ -7,18 +7,41 @@ A React and TypeScript portal for the dashboard, recruitment setup, candidates, 
 Use Node 22.12+ or 24. Run `npm ci` once in this directory. The full API lives in the separate `feature/routes` checkout. In this workspace the checkout is at `tmp/routes` under the repository root.
 
 1. Start DynamoDB Local, Firebase Auth Emulator and FastAPI using `docs/local-development.md` in the backend checkout. Check [API health](http://127.0.0.1:8000/health).
-2. Run `npm run dev:local` in this directory. Open [localhost:8080](http://localhost:8080) and choose **Sign in as local admin**. The **Local API** badge indicates the development environment.
-3. A new local database has six fictional students, seven applications and one admin. Changes persist in DynamoDB Local across browsers and restarts. Use fictional details only. No cloud credentials are needed.
+2. Run `npm run dev:local` in this directory. Open [localhost:8080](http://localhost:8080) and choose **Sign in as local admin** or **Sign in as local super admin**. The **Local API** badge indicates the development environment.
+3. A new local database has six fictional students, seven applications and two admin accounts. Changes, including role changes, persist in DynamoDB Local across browsers and restarts. Use fictional details only. No cloud credentials are needed.
 
 With no environment file, `npm run dev` uses the local API and `npm run build` targets live mode. Use `npm run dev:demo` for the standalone demo. Demo edits stay in this browser. Click **Demo mode** to reset the samples.
 
+## Roles
+
+The API returns the registered account's role on sign-in and session restore. Live sign-in uses Google. The two local sign-in buttons select separate emulator identities. The standalone demo opens as a super admin.
+
+| Section | Admin | Super admin (`god`) |
+| --- | --- | --- |
+| Dashboard, domains, rounds, settings | View | Manage setup and publication |
+| Question bank | View, add, edit and delete subject to round rules | Same |
+| Candidates | View profiles, applications and answers | Also manage students, decisions and quiz resets |
+| Evaluation | Enter the first score for a submitted, unscored application in a closed, unpublished round | Also correct scores and run bulk grading |
+| Results | View and filter | Also record or change scores and apply cutoffs |
+| Account | View own account and sign out | Also manage other existing admins' roles |
+
+For deployment, update the backend first. Assign the first super admin in DynamoDB by setting the string attribute `role` to `god` on a trusted existing admin profile (`PK=ADMIN#<admin_id>`, `SK=PROFILE`). Missing roles default to `admin`. Then use **Account → Admin access** to promote or demote other admins. Role changes apply to the next API request. The portal rechecks access on focus, on permission denial and every minute while visible.
+
 ## Candidates and Account
 
-Open `/candidates` to see applicants grouped by student for the current cycle. **All students** includes preloaded profiles across cycles. Use **Applications** to confirm a final decision for one application. **Evaluation** shows submitted answers by round and subdomain. Select **Unscored** to work through the queue. A score of zero counts as scored. An active, unpublished Round 1 attempt without a score can be reset from the review drawer.
+Open `/candidates` to start in **Evaluation**. Filter submitted answers by round or subdomain and select **Unscored** to work through the queue. A score of zero counts as scored. Admins save through `POST /admin/applications/{application_id}/responses/round/{round_id}/score`. Only a super admin can reset an active, unpublished Round 1 attempt without a score.
+
+**All students** includes preloaded profiles across cycles. **Applicants** groups current-cycle applications by student. A super admin can open a profile and choose an application to confirm its final decision. Existing bookmarks to `/candidates/applications` still work.
 
 **Add student** preloads a profile. Student access requires the student onboarding system to link the Firebase UID and complete the username and mobile number. The admin portal does not provision a student sign-in.
 
 In demo mode, search for Aarav Mehta to compare two applications. Open Round 01 in Evaluation to score sample submissions. Use fictional profile details because demo edits persist in local storage.
+
+### MCQ scoring
+
+Each correct assigned MCQ earns 1 mark. Incorrect and skipped answers earn 0. Closing a round automatically scores MCQ-only attempts, including attempts with no responses. Check Results for the full list. Evaluation lists submitted answers.
+
+For an older closed round, a super admin can use **Candidates → Evaluation → Grade MCQs**. This applies to the entire round and preserves manual totals. Mixed attempts show the MCQ subtotal. Enter only the **Written marks** in the review panel. The server adds the MCQ marks once. For written-only attempts, enter a total score. Super admins apply cutoffs after scoring and publish separately in Settings.
 
 Live mode requires the Candidates and Account endpoints on `feature/routes`, including `GET /admin/candidates`, `GET /admin/candidates/{user_id}`, the student and application routes, and `GET /admin/applications/{application_id}/responses/round/{round_id}`. The Account page at `/profile` shows the signed-in admin. Logout calls `POST /admin/logout` before Firebase sign-out and clears cached data. The login screen reports if server logout could not be confirmed.
 

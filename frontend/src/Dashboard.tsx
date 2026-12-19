@@ -21,7 +21,8 @@ import { Album, roundName, AllLink, PageHeading, RoundBadge } from './ui'
 export default function Dashboard() {
   const { domains, rounds, config } = useCatalog()
   const settings = useSettings()
-  const { api, notify } = useSession()
+  const { api, notify, admin } = useSession()
+  const isGod = admin.role === 'god'
   const counts = useQuery({
     queryKey: ['account-counts'],
     queryFn: () => api.counts(),
@@ -39,8 +40,10 @@ export default function Dashboard() {
     { label: 'Questions', value: questions.data?.length, icon: BookOpen, to: '/questions', color: 'pink' },
   ]
   const shortcuts = [
-    { to: '/domains?new=1', label: 'Add domain', icon: Layers3 },
-    { to: '/rounds?new=1', label: 'Create round', icon: ListMusic },
+    isGod ? { to: '/domains?new=1', label: 'Add domain', icon: Layers3 }
+      : { to: '/candidates/evaluation', label: 'Evaluate submissions', icon: GraduationCap },
+    isGod ? { to: '/rounds?new=1', label: 'Create round', icon: ListMusic }
+      : { to: '/results', label: 'View results', icon: ListMusic },
     { to: '/questions?new=1', label: 'Add question', icon: CirclePlus },
   ]
   const accounts = [
@@ -83,7 +86,7 @@ export default function Dashboard() {
             {active && <RoundBadge status="active" />}
           </div>
           <Link className="btn" to={active ? '/rounds?round=' + active.number : '/rounds'}>
-            {active ? 'View round' : 'Manage rounds'} <ArrowUpRight size={17} />
+            {active ? 'View round' : isGod ? 'Manage rounds' : 'View rounds'} <ArrowUpRight size={17} />
           </Link>
         </div>
       </section>
@@ -135,7 +138,7 @@ export default function Dashboard() {
             <AllLink to="/rounds" />
           </div>
           {visible.length === 0 ? (
-            <p className="empty">Create your first round to get started.</p>
+            <p className="empty">{isGod ? 'Create your first round to get started.' : 'No rounds yet.'}</p>
           ) : (
             visible.map((r) => {
               const count = questions.data?.filter((q) => q.round_number === r.number).length

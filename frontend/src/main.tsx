@@ -22,7 +22,7 @@ function Workspace({ account, logout }: { account: Account; logout: () => Promis
       new QueryClient({
         queryCache: new QueryCache({
           onError: (e) => {
-            if (e instanceof ApiError && [401, 403].includes(e.status))
+            if (e instanceof ApiError && e.endsSession)
               window.dispatchEvent(new Event('session-expired'))
           },
         }),
@@ -78,6 +78,32 @@ function App() {
       window.removeEventListener('session-expired', expired)
     }
   }, [])
+  useEffect(() => {
+    if (demo || !state || typeof state === 'string') return
+    let disposed = false
+    let revision = 0
+    const refresh = async () => {
+      if (document.hidden) return
+      const request = ++revision
+      try {
+        const admin = await state.api.login(true)
+        if (!disposed && request === revision && admin.role !== state.admin.role)
+          setState(current => current === state ? { ...state, admin } : current)
+      } catch (error) {
+        if (!disposed && request === revision && error instanceof ApiError && error.endsSession)
+          setState(current => current === state ? error.message : current)
+      }
+    }
+    const timer = window.setInterval(refresh, 60000)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('refresh-access', refresh)
+    return () => {
+      disposed = true
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('refresh-access', refresh)
+    }
+  }, [state])
   async function logout() {
     if (!state || typeof state === 'string') return
     setState(undefined)
@@ -98,7 +124,7 @@ function App() {
     }
     setState(warning || null)
   }
-  async function login() {
+  async function login(asLocalGod = false) {
     setBusy(true)
     try {
       if (demo) {
@@ -107,7 +133,7 @@ function App() {
       } else {
         const firebase = await import('./firebase')
         if (typeof state === 'string') await firebase.logout()
-        await firebase.signIn()
+        await firebase.signIn(asLocalGod)
       }
     } catch (e) {
       setState(e instanceof Error ? e.message : 'Sign-in failed.')
@@ -118,7 +144,7 @@ function App() {
   if (state && typeof state === 'object') {
     return (
       <BrowserRouter>
-        <Workspace key={state.admin.id} account={state} logout={logout} />
+        <Workspace key={state.admin.id + '/' + state.admin.role} account={state} logout={logout} />
       </BrowserRouter>
     )
   }
@@ -132,7 +158,7 @@ function App() {
         ) : (
           <>
             <p>
-              {localBackend ? 'Local FastAPI and DynamoDB with a test admin. Use fictional student details only.' : demo
+              {localBackend ? 'Choose a local test account. Use fictional student details only.' : demo
                 ? 'Explore the portal with sample data saved on this device.'
                 : 'Sign in with your registered admin account.'}
             </p>
@@ -141,9 +167,12 @@ function App() {
                 {state}
               </p>
             )}
-            <button className="btn primary" onClick={login} disabled={busy}>
+            <button className="btn primary" onClick={() => void login()} disabled={busy}>
               {busy ? 'Signing in…' : localBackend ? 'Sign in as local admin' : demo ? 'Open demo' : 'Sign in with Google'}
             </button>
+            {localBackend && <button className="btn" onClick={() => void login(true)} disabled={busy}>
+              Sign in as local super admin
+            </button>}
           </>
         )}
       </section>

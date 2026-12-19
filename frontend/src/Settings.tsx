@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { Radio, SlidersHorizontal } from 'lucide-react'
-import { useAction, useApi, useSettings, useSetup } from './portal'
+import { useAction, useApi, useIsGod, useSettings, useSetup } from './portal'
 import { Confirm, PageHeading, roundName } from './ui'
 import { ApiError, type EnrollmentSettings, type Round, type SettingsPatch } from './types'
 import './results-settings.css'
 
 export default function Settings() {
+  const isGod = useIsGod()
   const setup = useSetup()
   const settings = useSettings()
   const { config, rounds } = setup.data!
@@ -14,8 +15,8 @@ export default function Settings() {
     rounds.some((r) => r.cycle !== settings.data.current_cycle)
   )
   return <>
-    <PageHeading title="Settings" />
-    <p className="page-hint">Manage enrollment options and round result publication.</p>
+    <PageHeading title="Settings">{!isGod && <span className="read-only">Read only</span>}</PageHeading>
+    <p className="page-hint">{isGod ? 'Manage' : 'View'} enrollment options and round result publication.</p>
     {settings.isPending ? <p className="empty" role="status">Loading settings…</p> :
       settings.isError || outOfSync ? (
         <div className="settings-notice" role="alert">
@@ -46,7 +47,8 @@ function SettingsForm({ initial, rounds, refreshing }: {
     ...initial, current_cycle: String(initial.current_cycle), quiz_grace_seconds: String(initial.quiz_grace_seconds),
   }
   const stale = draft && draft.last_modified_at !== initial.last_modified_at && !action.pending
-  const busy = refreshing || action.pending || !!stale
+  const isGod = useIsGod()
+  const busy = !isGod || refreshing || action.pending || !!stale
   const cycleChange = Number(values.current_cycle) !== initial.current_cycle
   const published = values.published_rounds
   const added = published.filter((n) => !initial.published_rounds.includes(n))
@@ -133,17 +135,18 @@ function SettingsForm({ initial, rounds, refreshing }: {
           <h2>Result publication</h2>
         </div>
         {cycleChange ? <p className="settings-notice">Save the new cycle before selecting rounds to publish.</p> : <>
-          <p className="page-hint">Publish closed rounds after applying all cutoffs. Unpublish a round before editing its scores.</p>
+          {isGod && <p className="page-hint">Publish closed rounds after applying all cutoffs. Unpublish a round before editing its scores.</p>}
           {publicationChange && <p className="settings-notice">Save or discard publication changes before switching cycles.</p>}
           {!numbers.length && <p className="empty">No rounds available.</p>}
           {numbers.map((number) => {
             const round = rounds.find((r) => r.number === number)
             const checked = published.includes(number)
-            const canPublish = round?.status === 'closed' || initial.published_rounds.includes(number)
+            const canPublish = (round?.status === 'closed' && !round.grading_in_progress) || initial.published_rounds.includes(number)
             return <label className="settings-row" key={number}>
               <span><strong>{roundName(number)}</strong>
                 <small>{added.includes(number) ? 'Will publish when saved' : removed.includes(number) ? 'Will unpublish when saved' :
-                  checked ? 'Published' : canPublish ? 'Not published' : 'Close the round to publish results.'}</small>
+                  checked ? 'Published' : !isGod ? 'Not published' : round?.grading_in_progress ? 'Finish MCQ grading in Evaluation.' :
+                  canPublish ? 'Not published' : 'Close the round to publish results.'}</small>
               </span>
               <input type="checkbox" aria-label={`Publish ${roundName(number)}`} checked={checked}
                 disabled={busy || !canPublish}
@@ -155,13 +158,13 @@ function SettingsForm({ initial, rounds, refreshing }: {
       </section>
       {stale ? <p className="error" role="alert">Settings changed while you were editing. Discard your draft to review the latest settings.</p> :
         !confirming && action.error && <p className="error" role="alert">{action.error}</p>}
-      <div className="form-actions">
+      {isGod && <div className="form-actions">
         <button type="button" className="btn" disabled={(!changed && !stale) || action.pending}
           onClick={() => { setConfirming(false); setDraft(null); action.clear() }}>Discard changes</button>
         <button className="btn primary" disabled={!changed || busy}>Save settings</button>
-      </div>
+      </div>}
     </form>
-    {confirming && !stale && <Confirm title={cycleChange ? 'Change enrollment cycle' : 'Confirm publication changes'}
+    {isGod && confirming && !stale && <Confirm title={cycleChange ? 'Change enrollment cycle' : 'Confirm publication changes'}
       description={confirmation} confirmLabel={cycleChange ? 'Change cycle' : 'Confirm changes'}
       pending={action.pending} error={action.error} onClose={() => { setConfirming(false); action.clear() }}
       onConfirm={() => void save()} />}

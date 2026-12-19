@@ -1,7 +1,25 @@
 import { expect, test } from '@playwright/test'
 
-test('group applications by student and record independent final decisions', async ({page}) => {
+test('Candidates opens on Evaluation and shows three tabs in order', async ({page}) => {
   await page.goto('/candidates')
+  const tabs = page.getByRole('navigation', {name: 'Candidate views'})
+  const current = tabs.locator('a[aria-current="page"]')
+  await expect(tabs.getByRole('link')).toHaveText(['Evaluation', 'All students', 'Applicants'])
+  await expect(current).toHaveText('Evaluation')
+  await expect(page.getByLabel('Scoring')).toBeVisible()
+  await tabs.getByText('All students').click()
+  await expect(current).toHaveText('All students')
+  await expect(page.locator('.people-footer')).toContainText('All cycles')
+  await tabs.getByText('Applicants').click()
+  await expect(current).toHaveText('Applicants')
+  await expect(page.getByLabel('Decision')).toBeVisible()
+  await tabs.getByText('Evaluation').click()
+  await page.reload()
+  await expect(current).toHaveText('Evaluation')
+})
+
+test('group applications by student and record independent final decisions', async ({page}) => {
+  await page.goto('/candidates/applicants')
   await page.getByLabel('Search').fill('Aarav')
   const rows = page.locator('.people-row:not(.people-label)')
   await expect(rows).toHaveCount(1)
@@ -15,7 +33,7 @@ test('group applications by student and record independent final decisions', asy
   await expect(page.locator('.track-link').first()).toContainText('Accepted')
   await expect(page.locator('.track-link').last()).toContainText('In progress')
   await page.getByLabel('Close dialog').click()
-  await page.getByRole('link', {name: 'Applications', exact: true}).click()
+  await page.goto('/candidates/applications')
   await page.getByLabel('Decision').selectOption('accepted')
   await expect(rows).toHaveCount(1)
   await expect(rows).toContainText('APP-104')
@@ -66,12 +84,31 @@ test('score drafts survive failed saves, zero moves the submission out of unscor
   await expect(score).toHaveValue('0')
   await page.getByText('Save and next').click()
   await expect(page.locator('.drawer')).toContainText('APP-126')
-  await expect(score).toHaveValue('')
+  await expect(score).toHaveValue('0')
   await score.fill('51')
   await page.getByText('Save score').click()
   await expect(page.getByText('No submissions for this selection.')).toBeVisible()
   await page.goto('/results')
   await expect(page.locator('tr').filter({hasText:'APP-125'}).locator('.result-score')).toHaveText('0')
+})
+
+test('grade a closed round, including zero, without replacing manual results', async ({page}) => {
+  await page.goto('/candidates')
+  await page.getByRole('button', {name: 'Grade MCQs'}).click()
+  await page.getByRole('button', {name: 'Grade round'}).click()
+  await expect(page.getByText('MCQ grading complete')).toBeVisible()
+  await page.reload()
+  for (const [id, label, score] of [['APP-125', 'Correct · +1', '1'], ['APP-126', 'Incorrect · 0', '0']]) {
+    await page.locator('.people-row').filter({hasText: id}).getByText('Review').click()
+    await expect(page.locator('.answer-mark')).toHaveText(label)
+    await expect(page.locator('.mcq-summary')).toContainText(score + ' / 1')
+    await expect(page.getByLabel('Score', {exact: true})).toHaveValue(score)
+    await page.getByLabel('Close dialog').click()
+  }
+  await page.getByLabel('Scoring').selectOption('false')
+  await expect(page.getByText('No submissions for this selection.')).toBeVisible()
+  await page.goto('/results')
+  await expect(page.locator('tr').filter({hasText:'APP-104'}).locator('.result-score')).toHaveText('86')
 })
 
 test('active Round 1 allows a confirmed reset only for an unscored attempt', async ({page}) => {

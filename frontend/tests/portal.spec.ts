@@ -97,7 +97,7 @@ test('student and admin cards appear below setup totals and above rounds', async
 test('responsive layouts', async ({ page }, testInfo) => {
   for (const width of [1440, 1024, 390, 340]) {
     await page.setViewportSize({ width, height: width > 700 ? 920 : 844 })
-    for (const path of ['/', '/domains', '/rounds', '/questions', '/results', '/candidates', '/candidates/evaluation', '/profile']) {
+    for (const path of ['/', '/domains', '/rounds', '/questions', '/results', '/candidates', '/candidates/users', '/candidates/applicants', '/profile']) {
       await page.goto(path)
       await expect(page.locator('main h1')).toBeVisible()
       await page.evaluate(async () => {

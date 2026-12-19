@@ -244,6 +244,11 @@ export default function Shell() {
               if ((e.target as Element).closest('a')) show(null)
             }}
           >
+            {admin.role === 'admin' ? <>
+              <p><Link to="/questions">Question bank</Link> Add and edit questions. You can delete a question while its round is in draft.</p>
+              <p><Link to="/candidates/evaluation">Evaluation</Link> Review submissions after a round closes. Enter the first score for unscored answers. Only a super admin can change saved scores.</p>
+              <p><Link to="/results">Results</Link> Check rankings and qualification. You can also view student profiles, applications, recruitment setup and settings.</p>
+            </> : <>
             <p>
               <Link to="/domains">1. Set up domains</Link> Create a domain, then add the subdomains candidates
               can select.
@@ -261,13 +266,14 @@ export default function Shell() {
               questions before activation. Only draft questions can be deleted.
             </p>
             <p>
-              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Close the round, filter by
-              unscored submissions and save a score for each application.
+              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Close the round to grade MCQs automatically.
+              Filter by unscored submissions to mark written answers.
             </p>
             <p>
               <Link to="/results">6. Apply cutoffs</Link> Check each subdomain before publishing in Settings.
-              Record final decisions separately under Candidates → Applications.
+              To record a final decision, open an <Link to="/candidates/applicants">applicant’s profile</Link> and select an application.
             </p>
+            </>}
           </div>
         </Modal>
       )}

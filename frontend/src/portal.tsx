@@ -20,6 +20,10 @@ export function useApi() {
   return useSession().api
 }
 
+export function useIsGod() {
+  return useSession().admin.role === 'god'
+}
+
 export function useSetup() {
   const api = useApi()
   return useQuery({
@@ -73,7 +77,7 @@ export function useAction() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save. Please try again.')
       if (e instanceof ApiError) {
-        if (e.status === 401 || e.status === 403) window.dispatchEvent(new Event('session-expired'))
+        if (e.endsSession) window.dispatchEvent(new Event('session-expired'))
         if (e.status === 409 || e.status === 404) void client.invalidateQueries()
       }
       return false

@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react'
-import { Navigate, NavLink, useParams, useSearchParams } from 'react-router-dom'
-import { useApi, useCatalog } from './portal'
-import { PageHeading, roundName } from './ui'
+import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { useAction, useApi, useCatalog, useIsGod, useSettings } from './portal'
+import { Confirm, PageHeading, roundName } from './ui'
 import { ApplicationPanel, ProfilePanel, ReviewPanel, StudentForm, decisionLabels } from './CandidatePanels'
-import type { Application, Filters, Page, Student } from './types'
+import type { Application, Filters, Page, Round, Student } from './types'
 import './candidates.css'
 
 const tabs = [
-  ['applicants', 'Applicants'], ['users', 'All students'],
-  ['applications', 'Applications'], ['evaluation', 'Evaluation'],
+  ['evaluation', 'Evaluation'], ['users', 'All students'], ['applicants', 'Applicants'],
 ]
 type Row = { id: string; user: Student | null; owner: string; apps: Application[]; score?: number; answers?: number }
 
 export default function Candidates() {
-  const { tab = 'applicants' } = useParams()
+  const { tab = tabs[0][0] } = useParams()
   const [params, setParams] = useSearchParams()
   const api = useApi()
   const { rounds, domains, config } = useCatalog()
@@ -24,7 +23,10 @@ export default function Candidates() {
   const [adding, setAdding] = useState(false)
   const users = tab === 'users'
   const evaluation = tab === 'evaluation'
+  const isGod = useIsGod()
   const directory = users || tab === 'applicants'
+  // Keep existing application bookmarks working without a separate tab.
+  const validTab = tab === 'applications' || tabs.some(([key]) => key === tab)
   const sub = params.get('subdomain') || ''
   const status = params.get('status') || ''
   const scored = params.get('scored') || ''
@@ -58,7 +60,7 @@ export default function Candidates() {
 
   const list = useQuery<Page<Row>>({
     queryKey: ['directory', config.current_cycle, tab, number, filters],
-    enabled: !evaluation || !!number,
+    enabled: validTab && (!evaluation || !!number),
     queryFn: async () => {
       if (users) {
         const data = await api.students(filters)
@@ -88,14 +90,16 @@ export default function Candidates() {
   const rows = data?.items ?? []
   const index = rows.findIndex(row => row.id === review)
   const next = evaluation && index >= 0 ? rows[index + 1] : undefined
-  if (!tabs.some(([key]) => key === tab)) return <Navigate to="/candidates" replace />
+  if (!validTab) return <Navigate to="/candidates" replace />
   return <div className="people">
     <PageHeading title="Candidates">
-      <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>
+      {isGod && <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>}
     </PageHeading>
-    <div className="people-tabs">
-      {tabs.map(([id, title]) => <NavLink key={id} end to={id === 'applicants' ? '/candidates' : '/candidates/' + id}>{title}</NavLink>)}
+    <div className="people-tabs" role="navigation" aria-label="Candidate views">
+      {tabs.map(([id, title]) => <Link key={id} to={'/candidates/' + id}
+        aria-current={tab === id ? 'page' : undefined}>{title}</Link>)}
     </div>
+    {isGod && evaluation && round?.status === 'closed' && <GradeMcqs key={round.number} round={round} />}
     <section className="panel people-list">
       <div className="people-filters">
         <label className="field">Search
@@ -116,7 +120,7 @@ export default function Candidates() {
           {Object.entries(decisionLabels).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
         </select></label>)}
       </div>
-      {evaluation && !number ? <p className="empty">Create a round to review answers.</p> :
+      {evaluation && !number ? <p className="empty">No rounds available for review.</p> :
         list.isError ? <div className="empty" role="alert">{list.error.message} <button className="btn" onClick={() => void list.refetch()}>Retry</button></div> :
         !data ? <p className="empty" role="status">Loading records…</p> :
         <>
@@ -143,11 +147,32 @@ export default function Candidates() {
           </footer>
         </>}
     </section>
-    {adding && <StudentForm close={() => setAdding(false)} saved={id => {setAdding(false); update({student: id})}}/>}
-    {review ? <ReviewPanel key={review + '/' + roundId} id={review} number={roundId} close={closeReview}
+    {isGod && adding && <StudentForm close={() => setAdding(false)} saved={id => {setAdding(false); update({student: id})}}/>}
+    {review ? <ReviewPanel key={review + '/' + roundId} id={review} number={roundId} close={closeReview} evaluation={evaluation}
       next={next ? () => update({review: next.id}, true) : undefined}/> :
       application ? <ApplicationPanel key={application} id={application} close={() => update({application: ''}, true)} review={openReview}/> :
       profile && <ProfilePanel key={profile} id={profile} close={() => update({student: ''}, true)} open={openApplication}/>}
+  </div>
+}
+
+function GradeMcqs({round}: {round: Round}) {
+  const api = useApi()
+  const settings = useSettings()
+  const action = useAction()
+  const [confirm, setConfirm] = useState(false)
+  if (!settings.data || settings.data.current_cycle !== round.cycle || settings.data.published_rounds.includes(round.number))
+    return null
+  return <div className="grading-actions">
+    <span>{round.grading_in_progress ? 'MCQ grading is incomplete. Retry to finish.' :
+      'Correct MCQs earn 1 mark each. Written answers need manual review.'}</span>
+    <button className="btn" onClick={() => setConfirm(true)}>{round.grading_in_progress ? 'Retry grading' : 'Grade MCQs'}</button>
+    {confirm && <Confirm title={'Grade MCQs for ' + roundName(round.number) + '?'}
+      description="This checks assigned MCQs across the whole round, including attempts outside your filters. Written marks and manual totals stay unchanged. Apply cutoffs again for any changed scores."
+      confirmLabel="Grade round" pending={action.pending} error={action.error}
+      onClose={() => {action.clear(); setConfirm(false)}}
+      onConfirm={async () => {
+        if (await action.run(() => api.gradeMcqs(round.number), 'MCQ grading complete')) setConfirm(false)
+      }}/>}
   </div>
 }
 

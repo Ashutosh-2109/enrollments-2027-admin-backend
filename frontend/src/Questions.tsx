@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, Clock3, Eye, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
-import { useAction, useApi, useCatalog, useQuestions } from './portal'
+import { useAction, useApi, useCatalog, useIsGod, useQuestions } from './portal'
 import type { Question, QuestionInput } from './types'
 import { Confirm, Drawer, PageHeading } from './ui'
 import './questions.css'
@@ -319,6 +319,7 @@ interface EditorProps {
 }
 
 function QuestionEditor({ question: q, initialRound, initialDomain, initialSub, close, saved }: EditorProps) {
+  const isGod = useIsGod()
   const { rounds, domains } = useCatalog()
   const api = useApi()
   const action = useAction()
@@ -382,12 +383,12 @@ function QuestionEditor({ question: q, initialRound, initialDomain, initialSub, 
       {!q && (needsRound || needsSub) ? (
         <div className="form-stack">
           <p>
-            {needsRound
+            {!isGod ? 'Ask a super admin to set up a round and subdomain before adding questions.' : needsRound
               ? 'Create a round before adding questions.'
               : 'Add a subdomain before adding questions.'}
           </p>
           <Link className="btn primary" to={needsRound ? '/rounds' : '/domains'}>
-            {needsRound ? 'Manage rounds' : 'Manage domains'}
+            {isGod ? 'Manage' : 'View'} {needsRound ? 'rounds' : 'domains'}
           </Link>
         </div>
       ) : (
@@ -462,7 +463,7 @@ function QuestionEditor({ question: q, initialRound, initialDomain, initialSub, 
           {mcq && (
             <fieldset className="qb-options">
               <legend>Answer options</legend>
-              <p>Select the correct answer using the circle beside it.</p>
+              <p>Select the correct option. A match earns 1 mark. Incorrect or skipped answers earn 0.</p>
               {options.map(([key, text], index) => (
                 <div key={key} className="qb-option">
                   <input

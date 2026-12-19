@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { SlidersHorizontal, Pencil, Plus, Trophy } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useAction, useApi, useCatalog, useSession, useSettings } from './portal'
+import { useAction, useApi, useCatalog, useIsGod, useSession, useSettings } from './portal'
 import { Modal, PageHeading, roundName } from './ui'
 import type { CutoffResult, RoundResult } from './types'
 import './results-settings.css'
@@ -12,6 +12,7 @@ function applicantName(result: RoundResult) {
 }
 
 export default function Results() {
+  const isGod = useIsGod()
   const { rounds, domains, config } = useCatalog()
   const api = useApi()
   const settings = useSettings()
@@ -23,9 +24,10 @@ export default function Results() {
   const [userFilter, setUserFilter] = useState('')
   const [cutoffOpen, setCutoffOpen] = useState(false)
   const [summary, setSummary] = useState<CutoffResult | null>(null)
-  const closed = rounds.find((r) => r.number === round)?.status === 'closed'
+  const selectedRound = rounds.find((r) => r.number === round)
+  const closed = selectedRound?.status === 'closed' && !selectedRound.grading_in_progress
   const published = settings.data?.published_rounds.includes(round)
-  const editable = closed && settings.isSuccess && settings.data.current_cycle === config.current_cycle && !published
+  const editable = isGod && closed && settings.isSuccess && settings.data.current_cycle === config.current_cycle && !published
   const results = useQuery({
     queryKey: ['results', config.current_cycle, round, userFilter],
     queryFn: () => userFilter ? api.userResults(round, userFilter) : api.results(round),
@@ -51,22 +53,23 @@ export default function Results() {
   return (
     <>
       <PageHeading title="Results">
-        <div className="results-actions">
+        {isGod ? <div className="results-actions">
           <button className="btn" disabled={!editable} onClick={() => setRecording(true)}>
             <Plus size={18} /> Record score
           </button>
           <button className="btn primary" disabled={!editable || !subs.length} onClick={() => setCutoffOpen(true)}>
             <SlidersHorizontal size={18} /> Apply cutoff
           </button>
-        </div>
+        </div> : <span className="read-only">Read only</span>}
       </PageHeading>
       <p className="page-hint">Rank follows score. Qualification depends on the cutoff for each subdomain.</p>
+      {selectedRound?.grading_in_progress && <p className="settings-notice">MCQ grading is incomplete. <Link to={'/candidates/evaluation?round=' + round}>Open Evaluation</Link></p>}
       {settings.isError && <div className="load-error" role="alert">
         Cannot verify publication status.{' '}
         <button className="btn" onClick={() => void settings.refetch()}>Retry</button>
       </div>}
       {published && <p className="settings-notice">
-        {roundName(round)} results are published. Unpublish them in <Link to="/settings">Settings</Link> before changing scores or cutoffs.
+        {roundName(round)} results are published. {isGod && <>Unpublish them in <Link to="/settings">Settings</Link> before changing scores or cutoffs.</>}
       </p>}
       <section className="panel results-panel">
         <div className="results-toolbar">
@@ -103,14 +106,14 @@ export default function Results() {
           {summary.subdomain} cutoff {summary.cutoff}: {summary.qualified} qualified, {summary.disqualified} disqualified, {summary.skipped} skipped.
           {summary.skipped > 0 && ' Retry this cutoff before publishing the round.'}
         </p>}
-        {!round ? <p className="empty">Create a round to view results.</p> : results.isPending ? (
+        {!round ? <p className="empty">No rounds available.</p> : results.isPending ? (
           <p className="empty" role="status">Loading results…</p>
         ) : results.isError ? (
           <div className="empty" role="alert"><p>{results.error.message}</p><button className="btn" onClick={() => void results.refetch()}>Retry</button></div>
         ) : !rows.length ? <p className="empty">No scored applications for this selection.</p> : (
           <div className="results-table-wrap">
             <table className="results-table">
-              <thead><tr><th>Rank</th><th>Applicant</th><th>Application</th><th>Subdomain</th><th>Score</th><th>Status</th><th>Action</th></tr></thead>
+              <thead><tr><th>Rank</th><th>Applicant</th><th>Application</th><th>Subdomain</th><th>Score</th><th>Status</th>{isGod && <th>Action</th>}</tr></thead>
               <tbody>{rows.map((r, index) => (
                 <tr key={r.application_id}>
                   <td className="result-rank">{userFilter ? '—' : index + 1}</td>
@@ -125,7 +128,7 @@ export default function Results() {
                     <span className={'result-status ' + r.status}>{r.status}</span>
                     {r.status !== 'pending' && <small>{r.cutoff == null ? 'Cutoff not recorded' : `Cutoff ${r.cutoff}`}</small>}
                   </td>
-                  <td className="result-action"><button className="btn" disabled={!editable || !r.user_id} onClick={() => setEditing(r)}><Pencil size={15} /> Edit score</button></td>
+                  {isGod && <td className="result-action"><button className="btn" disabled={!editable || !r.user_id} onClick={() => setEditing(r)}><Pencil size={15} /> Edit score</button></td>}
                 </tr>
               ))}</tbody>
             </table>
@@ -165,6 +168,7 @@ function ScoreEditor({ round, result, close, onSave }: {
     <form className="form-stack" onSubmit={submit}>
       {result ? <>
         <p className="result-identity"><strong>{applicantName(result)}</strong> · {result.user_id} · {result.application_id}</p>
+        {result.mcq_score != null && <p>This will override the automatic score. Future MCQ grading will keep your manual total.</p>}
         <p>Changing this score resets the status to pending until you apply the cutoff again.</p>
       </> : <p>Enter the application and user IDs for the selected round.</p>}
       {!result && <>

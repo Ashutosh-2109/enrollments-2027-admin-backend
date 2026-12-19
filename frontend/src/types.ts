@@ -13,6 +13,7 @@ export interface Subdomain extends CatalogItem {
 }
 
 export interface Round {
+  grading_in_progress?: boolean
   number: number
   cycle: number
   status: 'draft' | 'active' | 'closed'
@@ -49,6 +50,8 @@ export interface RoundResult {
   applicant_name: string | null
   subdomain_code: string | null
   score: number
+  mcq_score?: number | null
+  written_score?: number | null
   cutoff: number | null
   status: 'pending' | 'qualified' | 'disqualified'
 }
@@ -73,7 +76,9 @@ export interface EnrollmentSettings {
 
 export type SettingsPatch = Partial<Omit<EnrollmentSettings, 'last_modified_at'>>
 
+export type AdminRole = 'admin' | 'god'
 export interface Admin {
+  role: AdminRole
   id: string
   name: string
   email: string
@@ -95,7 +100,7 @@ export type Application = {
 export type Candidate = { user_id: string; user: Student | null; applications: Application[]; cycle: number }
 export type Summary = Application & { user: Student | null }
 type Attempt = { started_at: string; expires_at: string | null; question_ids: string[] }
-type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff'>
+type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff' | 'mcq_score' | 'written_score'>
 export type Detail = Summary & {
   rounds: { number: number; status: Round['status']; attempt: Attempt | null; result: Score | null }[]
 }
@@ -104,6 +109,7 @@ export type Submission = Summary & {
   result: Score | null
 }
 export type Review = Submission & {
+  mcq_grade?: { earned: number; possible: number; written_questions: number } | null
   round_number: number
   round_status: Round['status']
   attempt: Attempt | null
@@ -120,6 +126,8 @@ export interface AccountCounts {
 
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
+  admins(): Promise<Admin[]>
+  changeRole(target: Admin, role: AdminRole): Promise<void>
   logout(): Promise<void>
   candidates(filters: Filters): Promise<Page<Candidate>>
   candidate(id: string): Promise<Candidate>
@@ -143,12 +151,14 @@ export interface Api {
   deleteSubdomain(domainCode: string, code: string): Promise<void>
   createRound(number: number): Promise<void>
   updateRound(number: number, status: Round['status']): Promise<void>
+  gradeMcqs(number: number): Promise<void>
   deleteRound(number: number): Promise<void>
   saveQuestion(value: QuestionInput, id?: string): Promise<void>
   deleteQuestion(question: Question): Promise<void>
   results(round: number): Promise<RoundResult[]>
   userResults(round: number, userId: string): Promise<RoundResult[]>
-  saveResult(round: number, applicationId: string, userId: string, score: number): Promise<void>
+  saveResult(round: number, applicationId: string, userId: string, score: number, kind?: 'written' | 'total'): Promise<void>
+  firstScore(review: Review, score: number): Promise<void>
   applyCutoff(round: number, subdomain: string, cutoff: number): Promise<CutoffResult>
   settings(): Promise<EnrollmentSettings>
   saveSettings(settings: SettingsPatch, version?: string | null): Promise<EnrollmentSettings>
@@ -157,9 +167,16 @@ export interface Api {
 export class ApiError extends Error {
   readonly status: number
 
-  constructor(status: number, message: string) {
+  readonly code?: string
+
+  constructor(status: number, message: string, code?: string) {
     super(message)
+    this.code = code
     this.name = 'ApiError'
     this.status = status
+  }
+
+  get endsSession() {
+    return this.status === 401 || (this.status === 403 && this.code !== 'permission_denied')
   }
 }

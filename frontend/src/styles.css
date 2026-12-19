@@ -24,6 +24,16 @@
 * {
   box-sizing: border-box;
 }
+.read-only, .access-badge {
+  display: inline-flex;
+  padding: 4px 11px;
+  border-radius: 99px;
+  border: 1px solid var(--ink);
+  background: #e8e1ff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 body,
 h1,
 h2,

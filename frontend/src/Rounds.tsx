@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, Plus, Trash2 } from 'lucide-react'
 import { Album, roundName, Confirm, Modal, PageHeading, RoundBadge } from './ui'
-import { useAction, useApi, useCatalog, useQuestions, useSettings } from './portal'
+import { useAction, useApi, useCatalog, useIsGod, useQuestions, useSettings } from './portal'
 import type { Round } from './types'
 
 export default function Rounds() {
+  const isGod = useIsGod()
   const { rounds, config } = useCatalog()
   const settings = useSettings()
   const api = useApi()
@@ -45,7 +46,8 @@ export default function Rounds() {
     const count = counts(r.number)
     const verb = r.status === 'draft' ? 'Activate' : r.status === 'active' ? 'Close' : 'Reopen'
     const published = settings.data?.published_rounds.includes(r.number)
-    const blocked = published ? 'Unpublish results in Settings first'
+    const blocked = r.grading_in_progress ? 'Finish MCQ grading in Evaluation first'
+      : published ? 'Unpublish results in Settings first'
       : active && active.number !== r.number ? 'Close the active round first'
       : r.status === 'closed' && (!settings.isSuccess || settings.data.current_cycle !== config.current_cycle)
         ? 'Check publication settings before reopening' : undefined
@@ -64,21 +66,22 @@ export default function Rounds() {
             </span>
           </div>
           <RoundBadge status={r.status} />
+          {r.grading_in_progress && (isGod ? <Link to={'/candidates/evaluation?round=' + r.number}>Finish grading</Link> : <small>Grading in progress</small>)}
         </div>
         <div className="round-actions">
           <Link className="btn" to={'/questions?round=' + r.number}>
             <BookOpen size={17} />
             Questions
           </Link>
-          <button
+          {isGod && <button
             className="btn primary"
             onClick={() => setConfirm({ round: r, action: verb })}
             title={blocked}
             disabled={!!blocked}
           >
             {verb}
-          </button>
-          {r.status === 'draft' && (
+          </button>}
+          {isGod && r.status === 'draft' && (
             <button
               className="icon-btn"
               aria-label={'Delete ' + roundName(r.number)}
@@ -110,12 +113,12 @@ export default function Rounds() {
   return (
     <>
       <PageHeading title="Rounds">
-        <button className="btn primary" onClick={() => setParams({ new: '1' })}>
+        {isGod ? <button className="btn primary" onClick={() => setParams({ new: '1' })}>
           <Plus size={18} />
           Create round
-        </button>
+        </button> : <span className="read-only">Read only</span>}
       </PageHeading>
-      {rounds.length > 0 && (
+      {isGod && rounds.length > 0 && (
         <p className="page-hint">
           {active
             ? 'Close ' + roundName(active.number) + ' before activating another round.'
@@ -137,9 +140,9 @@ export default function Rounds() {
       </div>}
       <div className="round-list">{rounds.map(details)}</div>
       {!rounds.length && (
-        <div className="panel empty">Create your first draft round to start adding questions.</div>
+        <div className="panel empty">No rounds yet.</div>
       )}
-      {params.get('new') === '1' && (
+      {isGod && params.get('new') === '1' && (
         <Modal title="Create round" onClose={close}>
           <form className="form-stack" onSubmit={create}>
             <label className="field">
@@ -170,7 +173,7 @@ export default function Rounds() {
           </form>
         </Modal>
       )}
-      {confirm && (
+      {isGod && confirm && (
         <Confirm
           title={action + ' ' + roundName(confirm.round.number) + '?'}
           confirmLabel={action + ' round'}
@@ -178,7 +181,7 @@ export default function Rounds() {
             deleting
               ? 'This removes the draft permanently. Delete its questions first.'
               : closing
-                ? 'Candidates will no longer be able to submit responses for this round.'
+                ? 'Submissions will stop. MCQ-only attempts are scored automatically at 1 mark per correct answer. Written answers still need review.'
                 : (counts(confirm.round.number) === 0 ? 'This round has no questions yet. ' : '') +
                   'Candidates can start once the round is active. You cannot return it to draft.'
           }
