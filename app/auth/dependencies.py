@@ -125,7 +125,7 @@ def get_current_user(
 
 
 def resolve_admin(claims: FirebaseClaims, admins: AdminsRepository) -> Admin | None:
-    """Check the admin session before resolving a UID-keyed or linked profile."""
+    """Resolve only the exact profile keyed by the verified Firebase UID."""
     uid = claims.uid
     # Firebase keeps auth_time across ID token refreshes within a sign-in.
     if type(claims.auth_time) is not int or not 0 < claims.auth_time <= time():
@@ -133,11 +133,9 @@ def resolve_admin(claims: FirebaseClaims, admins: AdminsRepository) -> Admin | N
     if admins.is_signed_out(uid, claims.auth_time):
         raise _unauthorized("session_ended")
     admin = admins.get_admin(uid)
-    if admin is not None and admin.firebase_uid in (None, uid):
-        return admin
-    linked = admins.get_admin_by_firebase_uid(uid)
-    admin = admins.get_admin(linked.id) if linked else None
-    return admin if admin and admin.firebase_uid == uid else None
+    if admin is None or admin.id != uid or admin.firebase_uid not in (None, uid):
+        return None
+    return admin
 
 
 def get_current_admin(

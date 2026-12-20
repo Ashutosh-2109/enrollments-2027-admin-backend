@@ -6,7 +6,7 @@ Send a Firebase ID token in the `Authorization: Bearer <token>` header. All data
 
 Both roles can read portal data, manage questions under the existing round rules and view their own account. The `admin` role can also record the first score in Evaluation. The `god` role is required for every other portal data change, including student management, application decisions, quiz resets, score corrections, bulk grading, cutoffs, publishing, flags and recruitment setup. Both can log out. A denied action returns `403 permission_denied` and leaves the session active.
 
-The first super admin must be assigned in the database. Set the string attribute `role` to `god` on the trusted, preloaded admin item with `PK=ADMIN#<admin_id>` and `SK=PROFILE`. Missing or unrecognized roles resolve to `admin`. The server reloads the profile for each request.
+The first super admin must be assigned in the database. Set the string attribute `role` to `god` on the trusted, preloaded admin item with `PK=ADMIN#<firebase_uid>` and `SK=PROFILE`. Missing or unrecognized roles resolve to `admin`. The server reloads the profile for each request. See [admin provisioning](admin-provisioning.md) for legacy accounts.
 
 Only a super admin may list profiles with `GET /admin/admins` and change another admin's role with `PUT /admin/admins/{admin_id}/role`. Send `role` (`admin` or `god`) and the target's `last_modified_at` from the list. Self-changes and stale edits return 409. The transaction checks the acting super admin and the target revision together, then records the new role, timestamp and `role_changed_by`.
 

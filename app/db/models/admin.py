@@ -12,7 +12,7 @@ class Admin(BaseModel):
     Represents an administrator of the enrollments portal.
 
     Attributes:
-        id: Unique identifier assigned to the admin (e.g., "001").
+        id: Firebase UID used for the admin profile key.
         name: Full name of the admin. Must not be empty.
         email: Admin's email address, validated using EmailStr.
         firebase_uid: Unique user identifier associated with Firebase authentication.

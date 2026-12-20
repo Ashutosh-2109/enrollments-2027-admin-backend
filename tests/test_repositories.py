@@ -561,27 +561,22 @@ class AdminsRepositoryTests(unittest.TestCase):
         self.db = MemoryDatabase()
         self.repo = AdminsRepository(self.db)
 
-    def test_admin_roundtrip_and_firebase_lookup(self):
+    def test_admin_roundtrip_uses_firebase_uid_as_key(self):
         admin = Admin(
             id="a1",
             name="Admin One",
             email="admin@example.com",
-            firebase_uid="fb_admin_1",
+            firebase_uid="a1",
             created_at=NOW,
             last_modified_at=NOW,
         )
         self.repo.create_admin(admin)
         self.assertEqual(self.repo.get_admin("a1"), admin)
-        self.assertEqual(self.repo.get_admin_by_firebase_uid("fb_admin_1"), admin)
-        self.assertIsNone(self.repo.get_admin_by_firebase_uid("missing"))
-        with self.assertRaises(ValueError):
-            self.repo.get_admin_by_firebase_uid("   ")
-
         raw_a1 = self.db.items[("ADMIN#a1", "PROFILE")]
-        self.assertEqual(raw_a1["GSI6PK"], "FIREBASE#fb_admin_1")
-        self.assertEqual(raw_a1["GSI6SK"], "PROFILE")
+        self.assertEqual(raw_a1["firebase_uid"], "a1")
+        self.assertFalse(any(k.startswith("GSI") for k in raw_a1))
 
-        # Sparse GSI6: preloaded admin without firebase_uid omits GSI6 keys
+        # The verified UID is the single identifier for a preloaded profile.
         preloaded = Admin(
             id="a2",
             name="Preloaded Admin",
@@ -592,8 +587,11 @@ class AdminsRepositoryTests(unittest.TestCase):
         self.repo.create_admin(preloaded)
         self.assertEqual(self.repo.get_admin("a2"), preloaded)
         raw_a2 = self.db.items[("ADMIN#a2", "PROFILE")]
-        self.assertNotIn("GSI6PK", raw_a2)
-        self.assertNotIn("GSI6SK", raw_a2)
+        self.assertEqual(raw_a2["firebase_uid"], "a2")
+        with self.assertRaises(ValueError):
+            self.repo.create_admin(admin.model_copy(update={"id": "staff-1"}))
+        with self.assertRaises(ValueError):
+            self.repo.update_admin("a1", {"firebase_uid": "a2"})
 
     def test_create_admin_duplicate_raises(self):
         admin = Admin(
@@ -612,7 +610,7 @@ class AdminsRepositoryTests(unittest.TestCase):
             id="a1",
             name="Admin One",
             email="admin@example.com",
-            firebase_uid="fb_admin_1",
+            firebase_uid="a1",
             created_at=NOW,
             last_modified_at=NOW,
         )

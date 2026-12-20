@@ -65,7 +65,7 @@ def local_database():
             {"AttributeName": f"{prefix}SK", "KeyType": "RANGE"},
         ]
 
-    indexes = [f"GSI{i}" for i in range(1, 7)]
+    indexes = [f"GSI{i}" for i in range(1, 6)]
     with patch.dict(os.environ, env):
         db = Database()
         table = db.resource.create_table(

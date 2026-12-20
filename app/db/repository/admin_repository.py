@@ -17,10 +17,8 @@ class AdminsRepository:
     """Repository for managing ``Admin`` records in DynamoDB.
 
     Uses the single-table item layout:
-        - ``PK``: ``ADMIN#<admin_id>``
+        - ``PK``: ``ADMIN#<firebase_uid>``
         - ``SK``: ``PROFILE``
-        - ``GSI6PK``: ``FIREBASE#<firebase_uid>`` (sparse; set when ``firebase_uid`` is present)
-        - ``GSI6SK``: ``PROFILE``
 
     Attributes:
         db: Shared ``Database`` wrapper instance provided via dependency injection.
@@ -28,10 +26,6 @@ class AdminsRepository:
 
     PK_PREFIX = "ADMIN#"
     PROFILE_SK = "PROFILE"
-    GSI6_NAME = "GSI6"
-    GSI6_PK = "GSI6PK"
-    GSI6_SK = "GSI6SK"
-    FIREBASE_PREFIX = "FIREBASE#"
 
     def __init__(self, db: Database) -> None:
         """Initialize the repository with a ``Database`` dependency.
@@ -79,31 +73,20 @@ class AdminsRepository:
                 totals["admins"] += 1
         return totals
 
-    @classmethod
-    def _gsi6_pk(cls, firebase_uid: str) -> str:
-        """Build the GSI6 partition key for a Firebase UID."""
-        clean_uid = firebase_uid.strip()
-        if not clean_uid:
-            raise ValueError("firebase_uid cannot be empty")
-        return f"{cls.FIREBASE_PREFIX}{clean_uid}"
-
-    def _to_item(self, admin: Admin) -> dict[str, Any]:
+    def profile_item(self, admin: Admin) -> dict[str, Any]:
         """Convert an ``Admin`` model into a DynamoDB item dictionary."""
-        item: dict[str, Any] = {
+        if not admin.id or admin.firebase_uid not in (None, admin.id):
+            raise ValueError("Admin ID must be the Firebase UID")
+        return {
             self.db.PK: self._pk(admin.id),
             self.db.SK: self.PROFILE_SK,
             "name": admin.name,
             "email": str(admin.email),
             "role": admin.role,
-            "firebase_uid": admin.firebase_uid,
+            "firebase_uid": admin.id,
             "created_at": admin.created_at,
             "last_modified_at": admin.last_modified_at,
         }
-        # Sparse GSI6: omit string index keys when firebase_uid is None/empty so DynamoDB accepts preloaded admins.
-        if admin.firebase_uid:
-            item[self.GSI6_PK] = self._gsi6_pk(admin.firebase_uid)
-            item[self.GSI6_SK] = self.PROFILE_SK
-        return item
 
     def _from_item(self, item: dict[str, Any]) -> Admin:
         """Convert a raw DynamoDB item dictionary into a validated ``Admin`` model.
@@ -135,8 +118,7 @@ class AdminsRepository:
     def create_admin(self, admin: Admin) -> Admin:
         """Persist a new admin profile without overwriting an existing admin.
 
-        The caller is responsible for assigning ``admin.id`` prior to calling
-        this method.
+        Set ``admin.id`` to the exact Firebase Authentication UID.
 
         Args:
             admin: Validated ``Admin`` model to insert.
@@ -152,7 +134,9 @@ class AdminsRepository:
         admin.created_at = now
         admin.last_modified_at = now
 
-        self.db.put_item(self._to_item(admin), overwrite=False)
+        item = self.profile_item(admin)
+        self.db.put_item(item, overwrite=False)
+        admin.firebase_uid = admin.id
         return admin
 
     def get_admin(self, admin_id: str) -> Admin | None:
@@ -168,7 +152,7 @@ class AdminsRepository:
             DatabaseError: If the DynamoDB ``GetItem`` operation fails.
             ValueError: If the stored item has an invalid format.
         """
-        # Resolve current privileges on every request, even for a linked Firebase UID.
+        # Read current privileges on every request.
         item = self.db.get_item(self._pk(admin_id), self.PROFILE_SK, consistent_read=True)
         return self._from_item(item) if item is not None else None
 
@@ -202,29 +186,10 @@ class AdminsRepository:
         ])
         return target.model_copy(update={"role": role, "last_modified_at": now})
 
-    def get_admin_by_firebase_uid(self, firebase_uid: str) -> Admin | None:
-        """Retrieve an admin profile by its Firebase authentication UID via ``GSI6``.
-
-        Args:
-            firebase_uid: Firebase UID associated with the admin.
-
-        Returns:
-            Admin | None: The matching ``Admin`` model, or ``None`` if not found.
-
-        Raises:
-            ValueError: If ``firebase_uid`` is empty or the stored item has an invalid format.
-            DatabaseError: If the DynamoDB ``Query`` operation fails.
-        """
-        items = self.db.query(
-            self._gsi6_pk(firebase_uid),
-            sk_eq=self.PROFILE_SK,
-            limit=1,
-            index_name=self.GSI6_NAME,
-        )
-        return self._from_item(items[0]) if items else None
-
     def update_admin(self, admin_id: str, updates: dict[str, Any]) -> Admin:
         """Update fields on an existing pre-loaded admin profile."""
+        if "firebase_uid" in updates and updates["firebase_uid"] != admin_id:
+            raise ValueError("Changing a Firebase UID requires moving the profile")
         updates["last_modified_at"] = datetime.now(timezone.utc)
         self.db.update_item(
             self._pk(admin_id),

@@ -77,7 +77,7 @@ def create_table(db: Database) -> bool:
             {"AttributeName": prefix + "SK", "KeyType": "RANGE"},
         ]
 
-    indexes = [f"GSI{i}" for i in range(1, 7)]
+    indexes = [f"GSI{i}" for i in range(1, 6)]
     table = db.resource.create_table(
         TableName=TABLE, KeySchema=keys(""), BillingMode="PAY_PER_REQUEST",
         AttributeDefinitions=[

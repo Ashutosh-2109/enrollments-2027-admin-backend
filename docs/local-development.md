@@ -46,6 +46,6 @@ For the optional browser integration suite, follow the frontend README. It creat
 
 Assign the first super admin directly on a preloaded profile as described in [Account access](candidates-account.md#access). All other profiles default to regular admin access.
 
-Use `app.main:app` with the server environment configured as shown in `.env.example`. Keep `FIREBASE_AUTH_EMULATOR_HOST` unset. Use the same Firebase project as the web app. The preloaded admin must have an allowed email domain and an ID or linked Firebase UID matching the sign-in. Keep server credentials out of frontend files. Set `CORS_ORIGINS` to the actual portal origin. Leave `DYNAMODB_ENDPOINT_URL` unset when using AWS DynamoDB.
+Use `app.main:app` with the server environment configured as shown in `.env.example`. Keep `FIREBASE_AUTH_EMULATOR_HOST` unset. Use the same Firebase project as the web app. The preloaded admin must have an allowed email domain and an ID equal to the exact Firebase Authentication UID. Keep server credentials out of frontend files. Set `CORS_ORIGINS` to the actual portal origin. Leave `DYNAMODB_ENDPOINT_URL` unset when using AWS DynamoDB. See [admin provisioning](admin-provisioning.md) for legacy accounts.
 
 The student endpoints expect completed onboarding. Preloading a profile via `POST /admin/user` does not link the student's Firebase UID. The student registration system must store the UID and its GSI5 lookup keys, username and mobile number.
