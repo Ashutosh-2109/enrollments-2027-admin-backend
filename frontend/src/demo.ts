@@ -437,6 +437,17 @@ export const demoApi: Api = {
   async admins() {
     return read().admins ?? demoAdmins
   },
+  async addAdmin({ name, email }) {
+    const state = read()
+    state.admins ??= [...demoAdmins]
+    if (state.admins.some(a => a.email.toLowerCase() === email.toLowerCase()))
+      throw new ApiError(409, 'This account already has admin access.')
+    const now = new Date().toISOString()
+    const admin: Admin = { id: 'demo-' + crypto.randomUUID(), name, email, role: 'admin', created_at: now, last_modified_at: now }
+    state.admins.push(admin)
+    write(state)
+    return admin
+  },
   async changeRole(target, role) {
     const state = read()
     state.admins ??= demoAdmins.map(record => ({...record}))
@@ -457,7 +468,8 @@ export const demoApi: Api = {
     return { current_cycle, flags: { enrollment_open, domain_selection_enabled } }
   },
   async counts() {
-    return { students: students(read()).length, admins: 12 }
+    const state = read()
+    return { students: students(state).length, admins: (state.admins ?? demoAdmins).length }
   },
   async domains() {
     return read().domains

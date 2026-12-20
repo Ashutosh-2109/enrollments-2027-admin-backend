@@ -94,10 +94,36 @@ test('student and admin cards appear below setup totals and above rounds', async
   }
 })
 
+test('Admins is separate from Account and prevents duplicate accounts', async ({ page }) => {
+  await page.goto('/profile')
+  await expect(page.locator('.profile-band')).toBeVisible()
+  await expect(page.locator('.role-manager')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Admins', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Admins' })).toBeVisible()
+  await expect(page.locator('.role-manager li').filter({hasText: '(you)'}).getByRole('button')).toHaveCount(0)
+  const dialog = page.getByRole('dialog', { name: 'Add admin' })
+  await page.getByRole('button', { name: 'Add admin' }).click()
+  await dialog.getByLabel('Full name').fill('New Reviewer')
+  await dialog.getByLabel('Google account email').fill('ADMIN@example.com')
+  await dialog.getByRole('button', { name: 'Add admin' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('already has admin access')
+  await dialog.getByLabel('Google account email').fill('new@example.com')
+  await dialog.getByRole('button', { name: 'Add admin' }).click()
+  const row = page.locator('.role-manager li').filter({ hasText: 'new@example.com' })
+  await expect(row.locator('.access-badge')).toHaveText('Admin')
+  await row.getByRole('button', {name: 'Make super admin'}).click()
+  await page.getByRole('button', {name: 'Grant access'}).click()
+  await expect(row.locator('.access-badge')).toHaveText('Super admin')
+  await page.reload()
+  await expect(row.locator('.access-badge')).toHaveText('Super admin')
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+  await expect(page.locator('.account-stat strong').last()).toHaveText('13')
+})
+
 test('responsive layouts', async ({ page }, testInfo) => {
   for (const width of [1440, 1024, 390, 340]) {
     await page.setViewportSize({ width, height: width > 700 ? 920 : 844 })
-    for (const path of ['/', '/domains', '/rounds', '/questions', '/results', '/candidates', '/candidates/users', '/candidates/applicants', '/profile']) {
+    for (const path of ['/', '/domains', '/rounds', '/questions', '/results', '/candidates', '/candidates/users', '/candidates/applicants', '/admins', '/profile']) {
       await page.goto(path)
       await expect(page.locator('main h1')).toBeVisible()
       await page.evaluate(async () => {

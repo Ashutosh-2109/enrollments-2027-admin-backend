@@ -129,6 +129,7 @@ export interface AccountCounts {
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
   admins(): Promise<Admin[]>
+  addAdmin(input: Pick<Admin, 'name' | 'email'>): Promise<Admin>
   changeRole(target: Admin, role: AdminRole): Promise<void>
   logout(): Promise<void>
   candidates(filters: Filters): Promise<Page<Candidate>>

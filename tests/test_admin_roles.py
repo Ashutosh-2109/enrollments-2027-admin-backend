@@ -3,9 +3,12 @@
 import re
 import unittest
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.db import ConditionFailedError
+from firebase_admin import auth, exceptions
+
+from app.db import ConditionFailedError, DatabaseError
 from app.db.models import Admin, RoundResult, RoundStatus
 from app.db.repository import AdminsRepository
 from test_admin_responses import LIST, REVIEW, QuizFixture
@@ -100,6 +103,85 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
         with self.assertRaises(ConditionFailedError):
             self.admins.change_role(other, owner, "admin")
         self.assertEqual(self.admins.get_admin("staff").role, "god")
+
+    def test_only_god_can_add_admin_and_cannot_supply_uid_or_role(self):
+        payload = {"name": "New Admin", "email": "staff2@vitstudent.ac.in"}
+        with patch("app.api.admin_roles.get_or_create_admin_identity") as firebase:
+            self.assertEqual(self.client.post(ROLES, json=payload).status_code, 403)
+            self.active_claims = self.admin
+            for change in ({"role": "god"}, {"uid": "staff"}, {"password": "unused"},
+                           {"name": "   "}, {"email": "invalid"}, {"email": "new@example.org"}):
+                self.assertEqual(self.client.post(ROLES, json={**payload, **change}).status_code, 422)
+            self.assertEqual(self.client.post(ROLES, json={**payload, "email": self.reviewer.email}).status_code, 409)
+            firebase.assert_not_called()
+
+    @patch("app.auth.firebase.init_firebase")
+    def test_new_admin_uses_generated_uid_and_verified_matching_email(self, init):
+        self.active_claims = self.admin
+        email = "new@vitstudent.ac.in"
+        payload = {"name": "  New Admin  ", "email": email.upper()}
+        identity = SimpleNamespace(uid="new-uid", email=email, disabled=False)
+        with patch.object(auth, "get_user_by_email", side_effect=auth.UserNotFoundError("new")), \
+             patch.object(auth, "create_user", return_value=identity) as create:
+            added = self.client.post(ROLES, json=payload)
+            self.assertEqual(added.status_code, 201, added.text)
+            self.assertEqual(added.json()["role"], "admin")
+            self.assertEqual(added.json()["id"], identity.uid)
+            self.assertEqual(self.client.post(ROLES, json=payload).status_code, 409)
+            create.assert_called_once_with(email=email, display_name="New Admin", app=init.return_value)
+        self.active_claims = replace(self.reviewer, uid=identity.uid)
+        self.assertEqual(self.client.get("/admin/me").status_code, 403)
+        self.active_claims = replace(self.active_claims, email=email)
+        self.assertEqual(self.client.get("/admin/me").json()["user"]["role"], "admin")
+        self.assertEqual(self.client.get(ROLES).status_code, 403)
+
+    @patch("app.auth.firebase.init_firebase")
+    def test_existing_firebase_account_and_retry_after_db_failure(self, _init):
+        self.active_claims = self.admin
+        payload = {"name": "Existing User", "email": "existing@vitstudent.ac.in"}
+        account = SimpleNamespace(uid="linked", email=payload["email"], disabled=False)
+        with patch.object(auth, "get_user_by_email", return_value=account), \
+             patch.object(auth, "create_user") as create:
+            with patch.object(self.db, "transact_write", side_effect=DatabaseError("offline")):
+                self.assertEqual(self.client.post(ROLES, json=payload).status_code, 503)
+            self.assertIsNone(self.admins.get_admin(account.uid))
+            added = self.client.post(ROLES, json=payload)
+            self.assertEqual(added.status_code, 201, added.text)
+            self.assertEqual(added.json()["id"], account.uid)
+            create.assert_not_called()
+        with self.assertRaises(ConditionFailedError):
+            self.admins.add_admin(self.admins.get_admin("staff"), account.uid, "Overwrite", account.email)
+        self.assertEqual(self.admins.get_admin(account.uid).name, payload["name"])
+
+    @patch("app.auth.firebase.init_firebase")
+    def test_duplicate_firebase_creation_race_reuses_the_winning_uid(self, _init):
+        self.active_claims = self.admin
+        email = "racing@vitstudent.ac.in"
+        account = SimpleNamespace(uid="existing-uid", email=email, disabled=False)
+        with (
+            patch.object(auth, "get_user_by_email", side_effect=[auth.UserNotFoundError("new"), account]),
+            patch.object(auth, "create_user", side_effect=auth.EmailAlreadyExistsError("taken", None, None)),
+        ):
+            added = self.client.post(ROLES, json={"name": "Reviewer", "email": email})
+        self.assertEqual(added.status_code, 201, added.text)
+        self.assertEqual(added.json()["id"], account.uid)
+
+    @patch("app.auth.firebase.init_firebase")
+    def test_admin_add_fails_closed_on_firebase_errors_or_demotion(self, _init):
+        self.active_claims = self.admin
+        payload = {"name": "New", "email": "new@vitstudent.ac.in"}
+        account = SimpleNamespace(uid="new", email=payload["email"], disabled=True)
+        with patch.object(auth, "get_user_by_email", side_effect=exceptions.UnavailableError("offline")):
+            self.assertEqual(self.client.post(ROLES, json=payload).status_code, 503)
+        with patch.object(auth, "get_user_by_email", return_value=account):
+            self.assertEqual(self.client.post(ROLES, json=payload).status_code, 409)
+        def demote(*args, **kwargs):
+            self.admins.update_admin("staff", {"role": "admin"})
+            account.disabled = False
+            return account
+        with patch.object(auth, "get_user_by_email", side_effect=demote):
+            self.assertEqual(self.client.post(ROLES, json=payload).status_code, 403)
+        self.assertIsNone(self.admins.get_admin(account.uid))
 
     def test_first_score_is_fixed_for_mcqs_and_zero_is_final_for_regular_admins(self):
         self.start_and_answer()

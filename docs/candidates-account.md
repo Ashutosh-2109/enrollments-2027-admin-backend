@@ -8,7 +8,11 @@ Both roles can read portal data, manage questions under the existing round rules
 
 The first super admin must be assigned in the database. Set the string attribute `role` to `god` on the trusted, preloaded admin item with `PK=ADMIN#<firebase_uid>` and `SK=PROFILE`. Missing or unrecognized roles resolve to `admin`. The server reloads the profile for each request. See [admin provisioning](admin-provisioning.md) for legacy accounts.
 
-Only a super admin may list profiles with `GET /admin/admins` and change another admin's role with `PUT /admin/admins/{admin_id}/role`. Send `role` (`admin` or `god`) and the target's `last_modified_at` from the list. Self-changes and stale edits return 409. The transaction checks the acting super admin and the target revision together, then records the new role, timestamp and `role_changed_by`.
+The **Admins** page at `/admins` and its API require `god`. **Account** only shows the signed-in user's information.
+
+- `GET /admin/admins` lists admin profiles.
+- `POST /admin/admins` accepts only `name` and `email`. A successful response returns 201 with the new profile. Its `id` is the Firebase UID. New profiles always start with the `admin` role. Duplicate or disabled accounts return 409. Disallowed email domains return 422.
+- `PUT /admin/admins/{admin_id}/role` accepts `role` (`admin` or `god`) and the target's `last_modified_at` from the list. Self-changes and stale edits return 409. The transaction checks the acting super admin and the target revision together, then records the new role, timestamp and `role_changed_by`.
 
 ## Candidates
 

@@ -284,7 +284,7 @@ class AdminDynamoDBTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         self.admin = Admin(
             role="god",
-            id="admin1", name="Admin", email="admin@vitstudent.ac.in",
+            id="admin1", name="Admin", email="admin1@vitstudent.ac.in",
             created_at=now, last_modified_at=now,
         )
         AdminsRepository(self.db).create_admin(self.admin)

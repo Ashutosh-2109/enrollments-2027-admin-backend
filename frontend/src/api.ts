@@ -8,6 +8,11 @@ export { ApiError, type Api } from './types'
 const messages: Record<string, string> = {
   permission_denied: 'Your role does not allow this action. Refresh to see your current access.',
   admin_role_changed: 'This role changed while you were editing. Review the current role and try again.',
+  admin_domain_not_allowed: 'This email domain is not allowed for portal sign-in.',
+  admin_already_exists: 'This account already has admin access.',
+  admin_account_disabled: 'This Firebase account is disabled.',
+  admin_identity_mismatch: 'Check the account email and UID in Firebase before adding this admin.',
+  admin_firebase_unavailable: 'Could not set up the Firebase account. Check Firebase permissions and retry.',
   cannot_change_own_role: 'Ask another super admin to change your role.',
   score_already_recorded: 'This submission has already been scored. Only a super admin can change it.',
   no_submitted_answers: 'This application has no submitted answers to score.',
@@ -135,6 +140,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     },
     candidates: filters => list<Candidate>('candidates', filters),
     admins: () => request<Admin[]>('/admin/admins'),
+    addAdmin: input => request<Admin>('/admin/admins', 'POST', input),
     changeRole: (target, role) => write('/admin/admins/' + segment(target.id) + '/role', 'PUT', {
       role, last_modified_at: target.last_modified_at,
     }),

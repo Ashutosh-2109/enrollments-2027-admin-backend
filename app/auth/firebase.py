@@ -62,6 +62,24 @@ def init_firebase() -> firebase_admin.App:
     logger.info("Firebase Admin SDK initialized for project %s", settings.firebase_project_id)
     return app
 
+def get_or_create_admin_identity(email: str, name: str) -> auth.UserRecord:
+    """Reuse the project's Firebase identity without changing credentials or providers."""
+    app = init_firebase()
+    try:
+        try:
+            return auth.get_user_by_email(email, app=app)
+        except auth.UserNotFoundError:
+            pass
+        try:
+            # Firebase generates the UID. Only Google sign-in can establish ownership.
+            return auth.create_user(email=email, display_name=name, app=app)
+        except auth.EmailAlreadyExistsError:
+            # Another request created the account after our lookup.
+            return auth.get_user_by_email(email, app=app)
+    except (exceptions.FirebaseError, GoogleAuthError, RequestException, ValueError) as exc:
+        raise FirebaseError("Unable to provision the Firebase account") from exc
+
+
 def verify_id_token(id_token: str) -> dict:
     """
     Verify a Firebase ID token and return its decoded claims

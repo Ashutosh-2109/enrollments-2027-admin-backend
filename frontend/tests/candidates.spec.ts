@@ -89,7 +89,7 @@ test('score drafts survive failed saves, zero moves the submission out of unscor
   await page.getByText('Save score').click()
   await expect(page.getByText('No submissions for this selection.')).toBeVisible()
   await page.goto('/results')
-  await expect(page.locator('tr').filter({hasText:'APP-125'}).locator('.result-score')).toHaveText('0')
+  await expect(page.locator('tr').filter({hasText:'STU-125'}).locator('.result-score')).toHaveText('0')
 })
 
 test('grade a closed round, including zero, without replacing manual results', async ({page}) => {
@@ -108,7 +108,8 @@ test('grade a closed round, including zero, without replacing manual results', a
   await page.getByLabel('Scoring').selectOption('false')
   await expect(page.getByText('No submissions for this selection.')).toBeVisible()
   await page.goto('/results')
-  await expect(page.locator('tr').filter({hasText:'APP-104'}).locator('.result-score')).toHaveText('86')
+  const webResult = page.locator('tr').filter({hasText:'STU-104'}).filter({hasText:'Web Development'})
+  await expect(webResult.locator('.result-score')).toHaveText('86')
 })
 
 test('active Round 1 allows a confirmed reset only for an unscored attempt', async ({page}) => {

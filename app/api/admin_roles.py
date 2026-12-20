@@ -1,14 +1,16 @@
-"""Manage roles on existing preloaded administrators."""
+"""Provision administrators and manage their roles."""
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
-from app.admin.errors import AdminConflict, AdminResourceNotFound, http_errors
+from app.admin.errors import AdminConflict, AdminInvalidInput, AdminResourceNotFound, http_errors
 from app.admin.pagination import Identifier
 from app.auth.dependencies import require_god
+from app.auth.firebase import FirebaseError, get_or_create_admin_identity
 from app.auth.schemas import AdminOut
+from app.config import Settings, get_settings
 from app.db import ConditionFailedError
 from app.db.models import Admin
 from app.db.models.admin import AdminRole
@@ -16,6 +18,12 @@ from app.db.repository import AdminsRepository
 from app.dependencies import get_admins_repository
 
 router = APIRouter(prefix="/admin/admins", tags=["admin-roles"], dependencies=[Depends(require_god)])
+
+
+class AdminCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    email: EmailStr
 
 
 class RoleChange(BaseModel):
@@ -27,6 +35,44 @@ class RoleChange(BaseModel):
 @router.get("", response_model=list[AdminOut])
 def list_admins(admins: AdminsRepository = Depends(get_admins_repository)):
     return admins.list_admins()
+
+
+@router.post("", status_code=201, response_model=AdminOut)
+def add_admin(
+    payload: AdminCreate,
+    actor: Admin = Depends(require_god),
+    admins: AdminsRepository = Depends(get_admins_repository),
+    settings: Settings = Depends(get_settings),
+):
+    """Only a god can grant admin access. The client cannot supply a UID or role."""
+    with http_errors():
+        email = payload.email.lower()
+        if email.rsplit("@", 1)[-1] not in settings.allowed_email_domain_list:
+            raise AdminInvalidInput("admin_domain_not_allowed")
+        if any(profile.email.casefold() == email.casefold() for profile in admins.list_admins()):
+            raise AdminConflict("admin_already_exists")
+        try:
+            account = get_or_create_admin_identity(email, payload.name)
+        except FirebaseError as exc:
+            raise HTTPException(503, detail="admin_firebase_unavailable") from exc
+        if account.disabled:
+            raise AdminConflict("admin_account_disabled")
+        uid = account.uid
+        if not account.email or account.email.casefold() != email.casefold():
+            raise AdminConflict("admin_identity_mismatch")
+        if not uid or uid.strip() != uid or "#" in uid or "/" in uid:
+            raise AdminConflict("admin_identity_mismatch")
+        if uid == actor.id:
+            raise AdminConflict("admin_already_exists")
+        try:
+            return admins.add_admin(actor, uid, payload.name, email)
+        except ConditionFailedError as exc:
+            if admins.get_admin(uid):
+                raise AdminConflict("admin_already_exists") from exc
+            current = admins.get_admin(actor.id)
+            if not current or current.role != "god":
+                raise HTTPException(403, detail="permission_denied") from exc
+            raise
 
 
 @router.put("/{admin_id}/role", response_model=AdminOut)

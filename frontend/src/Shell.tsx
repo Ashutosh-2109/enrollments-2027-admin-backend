@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Settings as SettingsIcon,
   Shapes,
+  ShieldCheck,
   Trophy,
   Users,
   CircleUserRound,
@@ -26,6 +27,7 @@ import Results from './Results'
 import Settings from './Settings'
 import Candidates from './Candidates'
 import Profile from './Profile'
+import Admins from './Admins'
 import { localBackend } from './runtime'
 
 const links = [
@@ -36,6 +38,7 @@ const links = [
   { url: '/candidates', title: 'Candidates', icon: Users, section: 'Evaluation' },
   { url: '/results', title: 'Results', icon: Trophy },
   { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
+  { url: '/admins', title: 'Admins', icon: ShieldCheck, godOnly: true },
   { url: '/profile', title: 'Account', icon: CircleUserRound },
 ]
 export default function Shell() {
@@ -88,7 +91,7 @@ export default function Shell() {
         </button>
       </div>
       <nav aria-label="Admin navigation">
-        {links.map(({ url, title, icon: Icon, section }) => (
+        {links.filter(link => !link.godOnly || admin.role === 'god').map(({ url, title, icon: Icon, section }) => (
           <div key={url}>
             {section && <h2 className="eyebrow">{section}</h2>}
             <NavLink to={url} onClick={() => showSidebar(false)}>
@@ -203,6 +206,7 @@ export default function Shell() {
               <Route path="/questions" element={<Questions />} />
               <Route path="/candidates/:tab?" element={<Candidates key={data.config.current_cycle + pathname} />} />
               <Route path="/profile" element={<Profile />} />
+              {admin.role === 'god' && <Route path="/admins" element={<Admins />} />}
               <Route path="/results" element={<Results key={data.config.current_cycle} />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
