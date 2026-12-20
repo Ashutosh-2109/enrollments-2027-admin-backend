@@ -88,6 +88,8 @@ export interface Admin {
 
 export type StudentInput = { name: string; email: string; reg_no: string; mobile_no: string }
 export type Student = Omit<StudentInput, 'mobile_no'> & { id: string; mobile_no: string | null; username?: string | null }
+export type ImportResultRow = { row: number; name: string; reg_no: string; email: string, status: string, user_id?: string | null, firebase_uid?: string | null, error?: string | null }
+export type ImportResult = { created: number; skipped: number; errors: number; results: ImportResultRow[] }
 export type Decision = 'in_progress' | 'accepted' | 'rejected'
 export type Application = {
   id: string
@@ -134,6 +136,7 @@ export interface Api {
   students(filters: Filters): Promise<Page<Student>>
   saveStudent(input: Partial<StudentInput>, id?: string): Promise<Student>
   deleteStudent(id: string): Promise<void>
+  importStudents(file: File): Promise<ImportResult>
   applications(filters: Filters): Promise<Page<Summary>>
   application(id: string): Promise<Detail>
   decide(id: string, status: Decision, expected: Decision): Promise<void>

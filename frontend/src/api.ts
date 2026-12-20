@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
-import type { AccountCounts, Candidate, Detail, Filters, Page, Review, Student, Submission, Summary } from './types'
+import type { AccountCounts, Candidate, Detail, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
 import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
@@ -93,7 +93,8 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
 
   async function request<T>(path: string, method = 'GET', body?: unknown, version?: string | null): Promise<T> {
     const headers = new Headers()
-    if (body !== undefined) headers.set('Content-Type', 'application/json')
+    const isFormData = body instanceof FormData
+    if (!isFormData) headers.set('Content-Type', 'application/json')
     if (version !== undefined) headers.set('If-Match', version ?? 'initial')
     if (getToken && path !== '/config') headers.set('Authorization', `Bearer ${await getToken()}`)
 
@@ -102,7 +103,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
       response = await fetch(apiBase + path, {
         method,
         headers,
-        body: JSON.stringify(body),
+        body: isFormData ? body : JSON.stringify(body),
         cache: 'no-store',
         signal: path === '/admin/logout' ? AbortSignal.timeout(8000)
           : AbortSignal.any([session.signal, AbortSignal.timeout(20000)]),
@@ -143,6 +144,11 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
       ? request<Student>('/admin/user/' + segment(id), 'PUT', value)
       : request<Student>('/admin/user', 'POST', value),
     deleteStudent: id => write('/admin/user/' + segment(id), 'DELETE'),
+    importStudents: async (file) => {
+      const form = new FormData()
+      form.set('file', file)
+      return request<ImportResult>('/admin/users/batch-import', 'POST', form)
+    },
     applications: filters => list<Summary>('applications', filters),
     application: id => request<Detail>(application(id)),
     decide: (id, status, expected_status) => write(application(id), 'PUT', { status, expected_status }),

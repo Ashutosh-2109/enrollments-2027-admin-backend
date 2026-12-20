@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+import csv
+import io
+from fastapi import APIRouter, Depends, File, UploadFile, status
 from pydantic import EmailStr
 
 from app.admin import users as service
 from app.admin.errors import http_errors
 from app.admin.pagination import Identifier, Page, PageParams
-from app.admin.users import Registration, UserCreate, UserOut, UserUpdate
+from app.admin.users import (
+    BatchImportResult, Registration, UserBatchItem, UserCreate, UserOut, UserUpdate,
+)
 from app.auth.dependencies import read_or_god
 from app.db.models import User
 from app.db.repository import ApplicationsRepository, UsersRepository
@@ -45,6 +49,40 @@ def create_user_endpoint(
     """Preload a student. The registration number and email must each be unique."""
     with http_errors():
         return service.create_user(payload, users)
+
+
+@router.post(
+    "/users/batch-import",
+    response_model=BatchImportResult,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import students from a CSV file",
+)
+def batch_import_users_endpoint(
+    file: UploadFile = File(...),
+    users: UsersRepository = Depends(get_users_repository),
+) -> BatchImportResult:
+    """Bulk-create student profiles from a CSV file.
+
+    The CSV must have columns ``name``, ``reg_no`` and ``email``. Each row
+    creates a Firebase Authentication account and a linked DynamoDB profile.
+    Profiles are created without a mobile number; the student completes
+    onboarding (username + mobile) on first login.
+    """
+    with http_errors():
+        raw = file.file.read()
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("latin-1")
+        reader = csv.DictReader(io.StringIO(text))
+        items = []
+        for row in reader:
+            items.append(UserBatchItem(
+                name=(row.get("name") or "").strip(),
+                reg_no=(row.get("reg_no") or "").strip(),
+                email=(row.get("email") or "").strip(),
+            ))
+        return service.batch_create_users(items, users)
 
 
 @router.get("/user/{id}", response_model=UserOut, summary="Get a student profile")

@@ -152,11 +152,19 @@ def seed(db: Database, *, student_uid: str | None = None) -> None:
     ]:
         owner = f"STU-{n}" if name else "STU-104"
         if name:
-            linked = student_uid and n == 112
+            email = f"student{n}@example.com"
+            try:
+                firebase_user = firebase_auth.create_user(
+                    email=email,
+                    display_name=name,
+                )
+            except firebase_auth.EmailAlreadyExistsError:
+                firebase_user = firebase_auth.get_user_by_email(email)
             UsersRepository(db).create_user(User(
-                id=owner, name=name, reg_no=f"25BCE{n:04d}", email=f"student{n}@example.com", **stamps,
-                firebase_uid=student_uid if linked else None,
-                username="student112" if linked else None, mobile_no="9876543211" if linked else None,
+                id=owner, name=name, reg_no=f"25BCE{n:04d}", email=email, **stamps,
+                firebase_uid=firebase_user.uid,
+                username="student112" if n == 112 else None,
+                mobile_no="9876543211" if n == 112 else None,
             ))
         app_id = f"APP-{n}"
         applications.create_application(Application(
