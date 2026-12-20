@@ -135,6 +135,8 @@ def resolve_admin(claims: FirebaseClaims, admins: AdminsRepository) -> Admin | N
     admin = admins.get_admin(uid)
     if admin is None or admin.id != uid or admin.firebase_uid not in (None, uid):
         return None
+    if admin.email.casefold() != claims.email.casefold():
+        return None
     return admin
 
 

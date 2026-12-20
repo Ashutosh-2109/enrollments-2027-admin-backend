@@ -25,7 +25,7 @@ The API returns the registered account's role on sign-in and session restore. Li
 | Results | View and filter | Also record or change scores and apply cutoffs |
 | Account | View own account and sign out | Also manage other existing admins' roles |
 
-For deployment, update the backend first. Assign the first super admin in DynamoDB by setting the string attribute `role` to `god` on a trusted existing admin profile (`PK=ADMIN#<firebase_uid>`, `SK=PROFILE`). Missing roles default to `admin`. Then use **Account → Admin access** to promote or demote other admins. Role changes apply to the next API request. The portal rechecks access on focus, on permission denial and every minute while visible. See [admin provisioning](../docs/admin-provisioning.md) for legacy accounts.
+For deployment, update the backend first. Assign the first super admin in DynamoDB by setting the string attribute `role` to `god` on a trusted existing admin profile (`PK=ADMIN#<firebase_uid>`, `SK=PROFILE`). Missing roles default to `admin`. Super admins can open **Admins** at `/admins` to add admins and manage roles. Role changes apply to the next API request. The portal rechecks access on focus, on permission denial and every minute while visible. See [admin provisioning](../docs/admin-provisioning.md) for setup and legacy accounts.
 
 ## Candidates and Account
 

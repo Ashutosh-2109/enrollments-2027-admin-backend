@@ -164,16 +164,33 @@ class AdminsRepository:
         )
         return sorted(map(self._from_item, rows), key=lambda admin: (admin.name.casefold(), admin.id))
 
+    def _require_god(self, actor: Admin) -> dict[str, Any]:
+        return {"ConditionCheck": {
+            "Key": {"PK": self._pk(actor.id), "SK": self.PROFILE_SK},
+            "ConditionExpression": "#role = :god",
+            "ExpressionAttributeNames": {"#role": "role"},
+            "ExpressionAttributeValues": {":god": "god"},
+        }}
+
+    def add_admin(self, actor: Admin, uid: str, name: str, email: str) -> Admin:
+        """Grant only the normal role, without overwriting any existing profile."""
+        now = datetime.now(timezone.utc)
+        admin = Admin(id=uid, firebase_uid=uid, name=name, email=email, role="admin",
+                      created_at=now, last_modified_at=now)
+        self.db.transact_write([
+            self._require_god(actor),
+            {"Put": {
+                "Item": {**self.profile_item(admin), "created_by": actor.id},
+                "ConditionExpression": "attribute_not_exists(PK)",
+            }},
+        ])
+        return admin
+
     def change_role(self, actor: Admin, target: Admin, role: AdminRole) -> Admin:
         """Recheck the acting god and target revision together to prevent mutual demotions."""
         now = datetime.now(timezone.utc)
         self.db.transact_write([
-            {"ConditionCheck": {
-                "Key": {"PK": self._pk(actor.id), "SK": self.PROFILE_SK},
-                "ConditionExpression": "#role = :god",
-                "ExpressionAttributeNames": {"#role": "role"},
-                "ExpressionAttributeValues": {":god": "god"},
-            }},
+            self._require_god(actor),
             {"Update": {
                 "Key": {"PK": self._pk(target.id), "SK": self.PROFILE_SK},
                 "ConditionExpression": "last_modified_at = :revision",

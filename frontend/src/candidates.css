@@ -81,21 +81,6 @@
 .profile-band img { margin-left: auto; width: 116px; transform: rotate(7deg); }
 .admin-profile dl { margin: 28px 24px; }
 .admin-profile .btn { margin: 0 24px 24px; }
-.account-columns { display: grid; gap: var(--gap); align-items: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.account-columns .profile-band img { width: clamp(60px, 7vw, 108px); }
-.role-manager { padding: 24px; min-width: 0; }
-.role-manager h2 { display: flex; gap: 10px; align-items: center; }
-.role-manager p { margin: 10px 0 18px; color: var(--muted); line-height: 1.45; }
-.role-manager ul { list-style: none; margin: 0; padding: 0; }
-.role-manager li { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 0; border-top: 1px solid var(--line); }
-.role-manager li:last-child { padding-bottom: 0; }
-.role-manager li div { flex: 1 1 165px; overflow-wrap: anywhere; }
-.role-manager small { display: block; margin: 3px 0 8px; color: var(--muted); }
-.role-manager .btn { font-size: 14px; }
-.access-badge.god { background: var(--yellow); }
-@media (max-width: 1140px) {
-  .account-columns { grid-template-columns: 1fr; max-width: 720px; }
-}
 @container (max-width: 740px) {
   .people-row { grid-template-columns: minmax(0,1fr) auto; padding: 16px; gap: 10px; }
   .people-row .person { grid-column: 1; }

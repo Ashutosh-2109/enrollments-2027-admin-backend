@@ -118,7 +118,7 @@ export default function Results() {
         ) : !rows.length ? <p className="empty">No scored applications for this selection.</p> : (
           <div className="results-table-wrap">
             <table className="results-table">
-              <thead><tr><th>Rank</th><th>Applicant</th><th>Application</th><th>Subdomain</th><th>Score</th><th>Status</th>{isGod && <th>Action</th>}</tr></thead>
+              <thead><tr><th>Rank</th><th>Applicant</th><th>Subdomain</th><th>Score</th><th>Status</th>{isGod && <th>Action</th>}</tr></thead>
               <tbody>{rows.map((r, index) => (
                 <tr key={r.application_id}>
                   <td className="result-rank">{userFilter ? '—' : index + 1}</td>
@@ -126,7 +126,6 @@ export default function Results() {
                     <strong>{applicantName(r)}</strong>
                     <small>{r.user_id ?? 'Unknown user'}</small>
                   </td>
-                  <td className="result-application">{r.application_id}</td>
                   <td className="result-subdomain">{subs.find((s) => s.code === r.subdomain_code)?.name ?? r.subdomain_code ?? '—'}</td>
                   <td className="result-score"><strong>{r.score}</strong></td>
                   <td className="result-decision">

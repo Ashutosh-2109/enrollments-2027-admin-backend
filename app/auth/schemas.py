@@ -10,11 +10,7 @@ from app.db.models.admin import AdminRole
 LoginStatus = Literal["registered", "not_listed"]
 
 class AdminOut(BaseModel):
-    """Public representation of a preloaded admin
-
-    ``firebase_uid`` is intentionally excluded: the frontend already has the
-    Firebase user object and has no reason to see the UID in API responses.
-    """
+    """The admin ID is the Firebase UID, so no second UID field is needed."""
     id: str
     name: str
     email: EmailStr

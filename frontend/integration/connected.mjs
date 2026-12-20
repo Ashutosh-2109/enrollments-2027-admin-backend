@@ -163,7 +163,7 @@ async function checkRegularAdmin(owner) {
     await expect(page.getByRole('button', {name: /Add domain|Create round|Save settings|Apply cutoff|Record score/})).toHaveCount(0)
     if (path === '/settings') await expect(page.getByLabel('Enrollment open')).toBeDisabled()
     if (path === '/results') {
-      await expect(page.locator('tr').filter({hasText: 'APP-104'})).toBeVisible()
+      await expect(page.locator('tr').filter({hasText: 'STU-104'}).filter({hasText: 'Web Development'})).toBeVisible()
       await expect(button('Edit score')).toHaveCount(0)
     }
   }
@@ -208,18 +208,32 @@ async function checkRegularAdmin(owner) {
   await go('/candidates/evaluation?round=2&review=APP-108')
   await expect(dialog).toContainText('Saved score 0')
   await expect(dialog.getByRole('spinbutton')).toHaveCount(0)
+  const directory = page.getByRole('link', {name: 'Admins', exact: true})
+  await expect(directory).toHaveCount(0)
+  await go('/admins')
+  await expect(page).toHaveURL('http://localhost:8082/')
   await go('/profile')
   await expect(page.locator('.profile-band p')).toHaveText('Admin')
   await expect(page.locator('.role-manager')).toHaveCount(0)
   await owner.goto('http://localhost:8082/profile')
+  await expect(owner.locator('.profile-band p')).toHaveText('Super admin')
+  await expect(owner.locator('.role-manager')).toHaveCount(0)
+  await owner.getByRole('link', {name: 'Admins', exact: true}).click()
   const reviewer = owner.locator('.role-manager li').filter({hasText: 'admin@example.com'})
   for (const [label, action, role] of [['Make super admin', 'Grant access', 'Super admin'], ['Make admin', 'Remove access', 'Admin']]) {
     await reviewer.getByRole('button', {name: label}).click()
     await owner.getByRole('button', {name: action, exact: true}).click()
     await expect(reviewer.locator('.access-badge')).toHaveText(role)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(page.locator('.profile-band p')).toHaveText(role)
-    await expect(page.locator('.role-manager')).toHaveCount(role === 'Admin' ? 0 : 1)
+    if (role === 'Super admin') {
+      await expect(page.locator('.profile-band p')).toHaveText(role)
+      await directory.click()
+      await expect(page.locator('.role-manager')).toBeVisible()
+    } else {
+      await expect(page).toHaveURL('http://localhost:8082/')
+      await expect(directory).toHaveCount(0)
+      await expect(page.locator('.role-manager')).toHaveCount(0)
+    }
   }
   expect(errors).toEqual([])
   await page.close()
@@ -242,6 +256,27 @@ async function checkPortal(page, student) {
   await go('/')
   await button('Sign in as local super admin').click()
   await expect(page.locator('.account-stat strong')).toHaveText(['6', '2'])
+  await page.getByRole('link', { name: 'Admins', exact: true }).click()
+  await button('Add admin').click()
+  const reviewerId = 'review-' + crypto.randomUUID()
+  const email = reviewerId + '@example.com'
+  await dialog.getByLabel('Full name').fill('New Reviewer')
+  await dialog.getByLabel('Google account email').fill(email)
+  await dialog.getByRole('button', { name: 'Add admin' }).click()
+  const added = page.locator('.role-manager li').filter({hasText: email})
+  await expect(added.locator('.access-badge')).toHaveText('Admin')
+  const reviewer = await localSignIn(reviewerId, email)
+  try {
+    await expect(added.locator('code')).toHaveText(reviewer.currentUser.uid)
+    const login = await studentRequest(reviewer, 'admin/login', 'POST')
+    expect(login.user.role).toBe('admin')
+    await studentRequest(reviewer, 'admin/admins', 'GET', undefined, 403)
+    await studentRequest(reviewer, 'admin/admins', 'POST', {name: 'Denied', email: 'denied@example.com'}, 403)
+  } finally {
+    await signOut(reviewer)
+  }
+  await page.getByRole('link', {name: 'Dashboard', exact: true}).click()
+  await expect(page.locator('.account-stat strong')).toHaveText(['6', '3'])
   await page.evaluate(checkSetup)
   await checkStudentSelection(student)
   await checkPublication(student, false)
@@ -274,7 +309,7 @@ async function checkPortal(page, student) {
   await button('Grade round').click()
   await expect(page.getByText('MCQ grading complete')).toBeVisible()
   await go('/results')
-  const autoResult = page.locator('tr').filter({ hasText: 'APP-126' })
+  const autoResult = page.locator('tr').filter({ hasText: 'STU-104' }).filter({ hasText: 'Competitive Coding' })
   await expect(autoResult.locator('.result-score')).toHaveText('1')
   await autoResult.getByText('Edit score').click()
   await dialog.getByLabel('Score', { exact: true }).fill('0')

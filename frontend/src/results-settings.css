@@ -69,7 +69,6 @@
 }
 .result-identity,
 .results-table .result-applicant,
-.results-table .result-application,
 .results-table .result-subdomain {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -191,7 +190,6 @@
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       "applicant rank"
-      "application score"
       "subdomain score"
       "decision action";
     gap: 6px 12px;
@@ -203,7 +201,6 @@
   .result-rank { grid-area: rank; text-align: right; }
   .result-rank::before { content: "Rank "; }
   .result-applicant { grid-area: applicant; }
-  .result-application { grid-area: application; color: var(--muted); font-size: 13px; }
   .result-subdomain { grid-area: subdomain; }
   .result-score { grid-area: score; text-align: right; }
   .result-score::before { content: "Score "; }
