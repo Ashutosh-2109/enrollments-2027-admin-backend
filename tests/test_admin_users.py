@@ -75,7 +75,8 @@ class AdminUserTests(AdminEndpointsTestCase):
         self.check(self.client.delete(path), 204)
         for method, data in (("GET", None), ("PUT", changes), ("DELETE", None)):
             self.check(self.client.request(method, path, json=data), 404, "user_not_found")
-        self.assertNotEqual(self.create()["id"], user_id)
+        # The id is the Firebase uid, so recreating the same account restores it.
+        self.assertEqual(self.create()["id"], user_id)
 
     def test_profile_edits_preserve_auth_and_hide_firebase_uid(self):
         self.users.update_user("u1", {"username": "Sam"})
@@ -150,7 +151,8 @@ class AdminUserTests(AdminEndpointsTestCase):
         self.assertEqual(self.check(self.client.get(path), 200), student)
         changes = {"reg_no": "25BCE1122", "email": "changed@vitstudent.ac.in"}
         self.check(self.client.put(path, json=changes), 200)
-        self.create()  # The original email and registration number were released.
+        # A fresh account (new firebase uid → new id) can reuse the released reg_no.
+        self.create(email="released@vitstudent.ac.in")
 
     def test_identity_reservations_reject_concurrent_duplicates_atomically(self):
         first = self.create()

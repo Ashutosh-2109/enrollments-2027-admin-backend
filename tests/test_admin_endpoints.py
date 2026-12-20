@@ -91,9 +91,14 @@ class AdminEndpointsTestCase(unittest.TestCase):
         self.app = app
         self.client = TestClient(app)
         # Mock Firebase Auth so create_user() works without a real Firebase project.
+        # Each email resolves to a distinct, stable uid so created profiles keep the
+        # same DynamoDB id as their Firebase identity (USER#<firebase_uid>).
+        def _firebase_create_user(email=None, display_name=None, **kwargs):
+            return SimpleNamespace(uid=str(email))
+
         self._firebase_patch = patch(
             "firebase_admin.auth.create_user",
-            return_value=SimpleNamespace(uid="firebase-test-uid"),
+            side_effect=_firebase_create_user,
         )
         self._firebase_patch.start()
         self.addCleanup(self._firebase_patch.stop)
