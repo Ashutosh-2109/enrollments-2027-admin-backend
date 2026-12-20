@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Plus, Search } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAction, useApi, useCatalog, useIsGod, useSettings } from './portal'
-import { Confirm, PageHeading, roundName } from './ui'
+import { Confirm, Modal, PageHeading, roundName } from './ui'
 import { ApplicationPanel, ProfilePanel, ReviewPanel, StudentForm, decisionLabels } from './CandidatePanels'
-import type { Application, Filters, Page, Round, Student } from './types'
+import type { Application, Filters, ImportResult, Page, Round, Student } from './types'
 import './candidates.css'
 
 const tabs = [
@@ -21,6 +21,9 @@ export default function Candidates() {
   const [text, setText] = useState('')
   const [q, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [importResult, setImportResult] = useState<ImportResult | null>(null)
+  const [importError, setImportError] = useState('')
   const users = tab === 'users'
   const evaluation = tab === 'evaluation'
   const isGod = useIsGod()
@@ -49,6 +52,20 @@ export default function Candidates() {
     }
     setParams(next, { replace })
   }
+
+  async function handleImport(file: File) {
+    setImportError('')
+    setImporting(true)
+    try {
+      const result = await api.importStudents(file)
+      setImportResult(result)
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Import failed. Please try again.')
+    } finally {
+      setImporting(false)
+    }
+  }
+
   useEffect(() => {
     if (text.trim() === q) return
     const timeout = setTimeout(() => {
@@ -93,7 +110,18 @@ export default function Candidates() {
   if (!validTab) return <Navigate to="/candidates" replace />
   return <div className="people">
     <PageHeading title="Candidates">
-      {isGod && <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>}
+      {isGod && (
+        <>
+          <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>
+          <button className="btn" disabled={importing} onClick={() => document.getElementById('csv-import')?.click()}>
+            <Download size={17}/> Import CSV{importing ? '…' : ''}
+          </button>
+          <input id="csv-import" type="file" accept=".csv" hidden onChange={e => {
+            const file = e.target.files?.[0]
+            if (file) void handleImport(file)
+          }}/>
+        </>
+      )}
     </PageHeading>
     <div className="people-tabs" role="navigation" aria-label="Candidate views">
       {tabs.map(([id, title]) => <Link key={id} to={'/candidates/' + id}
@@ -148,6 +176,43 @@ export default function Candidates() {
         </>}
     </section>
     {isGod && adding && <StudentForm close={() => setAdding(false)} saved={id => {setAdding(false); update({student: id})}}/>}
+    {importResult && (
+      <Modal title="CSV import results" onClose={() => setImportResult(null)}>
+        <div className="form-stack">
+          <div className="people-row people-label"><span>Rows</span><span>Created</span><span>Skipped</span><span>Errors</span></div>
+          <div className="people-row">
+            <span>{importResult.created + importResult.skipped + importResult.errors}</span>
+            <span className={importResult.errors ? 'text-error' : ''}>{importResult.created}</span>
+            <span>{importResult.skipped}</span>
+            <span>{importResult.errors}</span>
+          </div>
+          {importError && <p role="alert" className="error">{importError}</p>}
+          {importResult.results.length && (
+            <div className="form-stack">
+              <h3>Per-row results</h3>
+              <table className="import-table">
+                <thead><tr><th>Row</th><th>Name</th><th>Reg no.</th><th>Email</th><th>Status</th><th>Error</th></tr></thead>
+                <tbody>
+                  {importResult.results.map(r => (
+                    <tr key={r.row}>
+                      <td>{r.row}</td>
+                      <td>{r.name}</td>
+                      <td>{r.reg_no}</td>
+                      <td>{r.email}</td>
+                      <td className={r.status === 'created' ? 'text-ok' : r.status === 'skipped' ? 'text-warn' : 'text-error'}>
+                        {r.status}
+                      </td>
+                      <td>{r.error || (r.user_id ? `UID ${r.user_id}` : '')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="form-actions"><button className="btn primary" onClick={() => setImportResult(null)}>Done</button></div>
+        </div>
+      </Modal>
+    )}
     {review ? <ReviewPanel key={review + '/' + roundId} id={review} number={roundId} close={closeReview} evaluation={evaluation}
       next={next ? () => update({review: next.id}, true) : undefined}/> :
       application ? <ApplicationPanel key={application} id={application} close={() => update({application: ''}, true)} review={openReview}/> :

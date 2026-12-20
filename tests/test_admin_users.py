@@ -64,8 +64,8 @@ class AdminUserTests(AdminEndpointsTestCase):
         self.assertNotIn("firebase_uid", student)
         user_id = student["id"]
         path = f"/admin/user/{user_id}"
-        self.assertIsNone(self.users.get_user(user_id).firebase_uid)
-        self.assertNotIn("GSI5PK", self.db.items[(f"USER#{user_id}", "PROFILE")])
+        self.assertIsNotNone(self.users.get_user(user_id).firebase_uid)
+        self.assertIn("GSI5PK", self.db.items[(f"USER#{user_id}", "PROFILE")])
         self.assertEqual(self.check(self.client.get(path), 200), student)
         changes = {"mobile_no": "+919878981010", "name": "Asha K."}
         updated = self.check(self.client.put(path, json=changes), 200)

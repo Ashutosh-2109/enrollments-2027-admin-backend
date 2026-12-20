@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from boto3.dynamodb.conditions import Attr, ConditionBase
@@ -89,6 +90,13 @@ class AdminEndpointsTestCase(unittest.TestCase):
         )
         self.app = app
         self.client = TestClient(app)
+        # Mock Firebase Auth so create_user() works without a real Firebase project.
+        self._firebase_patch = patch(
+            "firebase_admin.auth.create_user",
+            return_value=SimpleNamespace(uid="firebase-test-uid"),
+        )
+        self._firebase_patch.start()
+        self.addCleanup(self._firebase_patch.stop)
         self._seed()
 
     def _seed(self) -> None:

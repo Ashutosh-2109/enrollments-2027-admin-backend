@@ -391,6 +391,9 @@ export const demoApi: Api = {
     state.profiles[id] = null
     write(state)
   },
+  async importStudents() {
+    return { created: 0, skipped: 0, errors: 0, results: [] }
+  },
   async applications(filters) {
     return paginate(demoApps(read()).filter(a => search(filters, a.user, a)), filters)
   },
