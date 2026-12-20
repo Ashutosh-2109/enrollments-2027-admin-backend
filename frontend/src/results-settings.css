@@ -103,6 +103,27 @@
   font-size: 14px;
 }
 .cutoff-summary { margin: 16px 24px; }
+.cutoff-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  text-align: center;
+}
+.cutoff-stats > div { padding: 10px 3px; }
+.cutoff-stats > div:nth-child(n + 4) { border-top: 1px solid var(--line); }
+.cutoff-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cutoff-stats dd {
+  margin: 3px 0 0;
+  font: 750 19px var(--display);
+  font-variant-numeric: tabular-nums;
+}
 .settings-notice { margin-bottom: 18px; }
 .settings-stack {
   display: grid;

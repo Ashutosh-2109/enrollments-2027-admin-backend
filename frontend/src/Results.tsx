@@ -11,10 +11,19 @@ function applicantName(result: RoundResult) {
   return result.applicant_name?.trim() || 'Name unavailable'
 }
 
+function useRoundResults(round: number, userFilter = '') {
+  const api = useApi()
+  const { config } = useCatalog()
+  return useQuery({
+    queryKey: ['results', config.current_cycle, round, userFilter],
+    queryFn: () => userFilter ? api.userResults(round, userFilter) : api.results(round),
+    enabled: round > 0,
+  })
+}
+
 export default function Results() {
   const isGod = useIsGod()
   const { rounds, domains, config } = useCatalog()
-  const api = useApi()
   const settings = useSettings()
   const [round, setRound] = useState(rounds.find((r) => r.status === 'closed')?.number ?? rounds[0]?.number ?? 0)
   const [subdomain, setSubdomain] = useState('')
@@ -28,11 +37,7 @@ export default function Results() {
   const closed = selectedRound?.status === 'closed' && !selectedRound.grading_in_progress
   const published = settings.data?.published_rounds.includes(round)
   const editable = isGod && closed && settings.isSuccess && settings.data.current_cycle === config.current_cycle && !published
-  const results = useQuery({
-    queryKey: ['results', config.current_cycle, round, userFilter],
-    queryFn: () => userFilter ? api.userResults(round, userFilter) : api.results(round),
-    enabled: round > 0,
-  })
+  const results = useRoundResults(round, userFilter)
   const subs = domains.flatMap((d) => d.subdomains)
   const rows = (results.data ?? []).filter((r) => !subdomain || r.subdomain_code === subdomain)
 
@@ -184,11 +189,43 @@ function ScoreEditor({ round, result, close, onSave }: {
   </Modal>
 }
 
+function CutoffStats({ round, subdomain }: { round: number; subdomain: string }) {
+  // The cutoff covers the full round even when the leaderboard shows one user.
+  const results = useRoundResults(round)
+  if (results.isPending) return <p role="status">Loading score statistics…</p>
+  if (results.isError) return <div className="load-error" role="alert">
+    Could not load score statistics.
+    <button type="button" className="btn" onClick={() => void results.refetch()}>Retry</button>
+  </div>
+
+  const scores = results.data.filter(r => r.subdomain_code === subdomain).map(r => r.score).sort((a, b) => a - b)
+  const count = scores.length
+  if (!count) return <p role="status">No scores recorded for this subdomain in {roundName(round)}.</p>
+
+  const average = scores.reduce((sum, score) => sum + score, 0) / count
+  const variance = scores.reduce((sum, score) => sum + (score - average) ** 2, 0) / count
+  function percentile(fraction: number) {
+    const position = (count - 1) * fraction
+    const lower = Math.floor(position)
+    return scores[lower] + (scores[Math.ceil(position)] - scores[lower]) * (position - lower)
+  }
+
+  return <dl className="cutoff-stats" aria-label="Score statistics" aria-live="polite">
+    <div><dt>Scored</dt><dd>{count}</dd></div>
+    <div><dt>Average</dt><dd>{average.toFixed(2)}</dd></div>
+    <div><dt title="Population standard deviation">Std. dev.</dt><dd>{Math.sqrt(variance).toFixed(2)}</dd></div>
+    {[50, 75, 90].map(p => <div key={p}>
+      <dt>{p}th percentile</dt><dd>{percentile(p / 100).toFixed(2)}</dd>
+    </div>)}
+  </dl>
+}
+
 function CutoffEditor({ round, subs, initial, close, done }: {
   round: number; subs: { code: string; name: string }[]; initial: string; close: () => void; done: (r: CutoffResult) => void
 }) {
   const api = useApi()
   const action = useAction()
+  const [subdomain, setSubdomain] = useState(initial)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
@@ -200,10 +237,11 @@ function CutoffEditor({ round, subs, initial, close, done }: {
   return <Modal title="Apply cutoff" onClose={() => { if (!action.pending) close() }}>
     <form className="form-stack" onSubmit={submit}>
       <p>This affects every scored applicant in the selected subdomain for {roundName(round)}, including applicants outside your search. Scores at or above the cutoff qualify.</p>
-      <label className="field">Subdomain<select name="subdomain" required defaultValue={initial || ''}>
+      <label className="field">Subdomain<select name="subdomain" required value={subdomain} onChange={e => setSubdomain(e.target.value)}>
         <option value="">Choose subdomain</option>
         {subs.map((s, i) => <option key={`${s.code}-${i}`} value={s.code}>{s.name}</option>)}
       </select></label>
+      {subdomain && <CutoffStats round={round} subdomain={subdomain} />}
       <label className="field">Cutoff score<input name="cutoff" type="number" min="0" max="9999.9" step="any" required /></label>
       {action.error && <p className="error" role="alert">{action.error}</p>}
       <div className="form-actions"><button type="button" className="btn" onClick={close} disabled={action.pending}>Cancel</button>
