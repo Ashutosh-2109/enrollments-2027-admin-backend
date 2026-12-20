@@ -5,6 +5,7 @@ from fastapi import Depends
 
 from app.db import Database
 from app.db.repository import (
+    AdminsRepository,
     ApplicationsRepository,
     AttemptsRepository,
     ConfigRepository,
@@ -45,6 +46,15 @@ def get_users_repository(
     Provides a UsersRepository bound to the shared Database instance
     """
     return UsersRepository(db)
+
+
+def get_admins_repository(
+    db: Annotated[Database, Depends(get_database)],
+) -> AdminsRepository:
+    """
+    Provides an AdminsRepository bound to the shared Database instance
+    """
+    return AdminsRepository(db)
 
 
 def get_rounds_repository(

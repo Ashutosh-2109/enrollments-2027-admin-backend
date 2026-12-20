@@ -288,6 +288,8 @@ class Database:
         self,
         filter_condition: Optional[ConditionBase] = None,
         limit: Optional[int] = None,
+        *,
+        projection: tuple[str, ...] = (),
     ) -> list[dict]:
         """Retrieves items from the DynamoDB table using Scan operation.
 
@@ -300,6 +302,8 @@ class Database:
 
             limit: Maximum number of matching items to return.
                 None retrieves all matching items.
+
+            projection: Top-level attributes to return. Empty returns all attributes.
 
         Returns:
             list[dict]: A list containing the retrieved DynamoDB items.
@@ -329,12 +333,17 @@ class Database:
             if filter_condition is not None:
                 kwargs["FilterExpression"] = filter_condition
 
+            if projection:
+                names = {f"#field{i}": name for i, name in enumerate(projection)}
+                kwargs["ProjectionExpression"] = ", ".join(names)
+                kwargs["ExpressionAttributeNames"] = names
+
             if start_key:
                 kwargs["ExclusiveStartKey"] = start_key
 
             try:
                 resp = self.table.scan(**kwargs)
-            except ClientError as e:
+            except (BotoCoreError, ClientError) as e:
                 raise DatabaseError(str(e)) from e
 
             items.extend(self.from_dynamo(resp.get("Items", [])))
@@ -476,9 +485,10 @@ class Database:
         names, values, parts = {}, {}, []
 
         for i, (field, val) in enumerate(updates.items()):
+            # boto3 names condition placeholders #n0 and :v0, so avoid both here.
             names[f"#f{i}"] = field
-            values[f":v{i}"] = self.to_dynamo(val)
-            parts.append(f"#f{i} = :v{i}")
+            values[f":f{i}"] = self.to_dynamo(val)
+            parts.append(f"#f{i} = :f{i}")
 
         kwargs: dict[str, Any] = {
             "Key": {self.PK: pk, self.SK: sk},

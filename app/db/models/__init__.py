@@ -1,4 +1,5 @@
 from .user import User
+from .admin import Admin
 from .application import Application, ApplicationStatus
 from .domain import Domain, Subdomain
 from .question import Question, QuestionType
@@ -9,6 +10,7 @@ from .attempt import RoundAttempt
 
 __all__ = [
     "User",
+    "Admin",
     "Application",
     "Domain",
     "Subdomain",

@@ -11,6 +11,10 @@ firebase-credentials*.json
 credentials*.json
 .aws/
 
+# Local document exports and scratch files
+/output/
+/tmp/
+
 # Student data (VTOP lists, exports); never commit these
 *.csv
 *.xlsx

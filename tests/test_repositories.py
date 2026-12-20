@@ -7,6 +7,7 @@ from boto3.dynamodb.conditions import AttributeBase, ConditionBase
 
 from app.db import ConditionFailedError, Database
 from app.db.models import (
+    Admin,
     Application,
     ApplicationStatus,
     Domain,
@@ -20,6 +21,7 @@ from app.db.models import (
     User,
 )
 from app.db.repository import (
+    AdminsRepository,
     ApplicationsRepository,
     AttemptsRepository,
     DomainsRepository,
@@ -84,13 +86,18 @@ class MemoryDatabase:
         self.items[key] = current
         return self.from_dynamo(current)
 
-    def scan(self, filter_condition=None, limit=None):
+    def scan(self, filter_condition=None, limit=None, *, projection=()):
         if limit is not None and limit < 0:
             raise ValueError("limit should be a positive number")
         decoded = self.from_dynamo(list(self.items.values()))
         if filter_condition is not None:
             decoded = [
                 item for item in decoded if _matches_condition(item, filter_condition)
+            ]
+        if projection:
+            decoded = [
+                {name: item[name] for name in projection if name in item}
+                for item in decoded
             ]
         if limit is not None:
             decoded = decoded[:limit]
@@ -503,6 +510,76 @@ class UsersAndResponsesRepositoryTests(unittest.TestCase):
         self.assertEqual(attempts.get_attempt(2027, 1, "a1"), attempt)
         with self.assertRaises(ConditionFailedError):
             attempts.create_attempt(attempt)
+
+
+class AdminsRepositoryTests(unittest.TestCase):
+    def setUp(self):
+        self.db = MemoryDatabase()
+        self.repo = AdminsRepository(self.db)
+
+    def test_admin_roundtrip_and_firebase_lookup(self):
+        admin = Admin(
+            id="a1",
+            name="Admin One",
+            email="admin@example.com",
+            firebase_uid="fb_admin_1",
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        self.repo.create_admin(admin)
+        self.assertEqual(self.repo.get_admin("a1"), admin)
+        self.assertEqual(self.repo.get_admin_by_firebase_uid("fb_admin_1"), admin)
+        self.assertIsNone(self.repo.get_admin_by_firebase_uid("missing"))
+        with self.assertRaises(ValueError):
+            self.repo.get_admin_by_firebase_uid("   ")
+
+        raw_a1 = self.db.items[("ADMIN#a1", "PROFILE")]
+        self.assertEqual(raw_a1["GSI6PK"], "FIREBASE#fb_admin_1")
+        self.assertEqual(raw_a1["GSI6SK"], "PROFILE")
+
+        # Sparse GSI6: preloaded admin without firebase_uid omits GSI6 keys
+        preloaded = Admin(
+            id="a2",
+            name="Preloaded Admin",
+            email="preloaded@example.com",
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        self.repo.create_admin(preloaded)
+        self.assertEqual(self.repo.get_admin("a2"), preloaded)
+        raw_a2 = self.db.items[("ADMIN#a2", "PROFILE")]
+        self.assertNotIn("GSI6PK", raw_a2)
+        self.assertNotIn("GSI6SK", raw_a2)
+
+    def test_create_admin_duplicate_raises(self):
+        admin = Admin(
+            id="a1",
+            name="Admin One",
+            email="admin@example.com",
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        self.repo.create_admin(admin)
+        with self.assertRaises(ConditionFailedError):
+            self.repo.create_admin(admin)
+
+    def test_update_admin(self):
+        admin = Admin(
+            id="a1",
+            name="Admin One",
+            email="admin@example.com",
+            firebase_uid="fb_admin_1",
+            created_at=NOW,
+            last_modified_at=NOW,
+        )
+        self.repo.create_admin(admin)
+        updated = self.repo.update_admin("a1", {"name": "Admin One Updated"})
+        self.assertEqual(updated.name, "Admin One Updated")
+        self.assertEqual(updated.email, "admin@example.com")
+        self.assertNotEqual(updated.last_modified_at, NOW)
+
+    def test_get_admin_missing_returns_none(self):
+        self.assertIsNone(self.repo.get_admin("missing"))
 
 
 if __name__ == "__main__":

@@ -263,6 +263,10 @@ class DomainsRepository:
         )
         return domain
 
+    def delete_domain(self, code: str) -> None:
+        """Delete a domain record without affecting its subdomain records."""
+        self.db.delete_item(self._domain_pk(code), self._domain_sk(code))
+
     def create_subdomain(self, subdomain: Subdomain) -> Subdomain:
         """Persist a new subdomain without overwriting an existing subdomain.
 
@@ -343,3 +347,9 @@ class DomainsRepository:
             condition=Attr(self.db.PK).exists(),
         )
         return subdomain
+
+    def delete_subdomain(self, domain_code: str, code: str) -> None:
+        """Delete a single subdomain record."""
+        self.db.delete_item(
+            self._domain_pk(domain_code), self._subdomain_sk(domain_code, code)
+        )

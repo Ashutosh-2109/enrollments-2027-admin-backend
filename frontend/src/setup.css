@@ -1,0 +1,238 @@
+.round-list {
+  display: grid;
+  gap: 16px;
+}
+.round-item,
+.round-summary,
+.round-actions,
+.domain-heading,
+.child,
+.row-actions,
+.domain-tabs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.round-item {
+  justify-content: space-between;
+  padding: 22px 24px;
+  flex-wrap: wrap;
+}
+.round-summary {
+  gap: 16px;
+}
+.round-summary .album {
+  width: 54px;
+  height: 54px;
+  border-radius: 11px;
+}
+.round-summary div span,
+.domain-body p,
+.page-hint {
+  color: var(--muted);
+  font-size: 15px;
+}
+.round-summary h2 {
+  margin-bottom: 4px;
+}
+.round-item.selected {
+  box-shadow: 0 0 0 4px var(--yellow);
+  background: #fffbee;
+}
+.round-actions .primary {
+  min-width: 92px;
+}
+.page-hint {
+  margin-bottom: 22px;
+}
+.domain-tabs {
+  gap: 24px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #c8c6bd;
+}
+.domain-tabs a {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 5px 2px 11px;
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+}
+.domain-tabs a[aria-current] {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.domain-grid {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.domain-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.domain-art {
+  position: relative;
+  overflow: hidden;
+  min-height: 115px;
+  border-bottom: 1px solid var(--ink);
+  background-image: radial-gradient(#211e2025 1px, transparent 1px);
+  background-size: 6px 6px;
+}
+.domain-art span {
+  position: absolute;
+  top: 19px;
+  left: 17px;
+  padding: 5px 9px;
+  max-width: 65%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  background: #fffdf4;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  transform: rotate(-5deg);
+  font: 700 13px/1 monospace;
+  letter-spacing: 1px;
+}
+.mini-record {
+  position: absolute;
+  border: 5px double #181717;
+  border-radius: 50%;
+  width: 183px;
+  height: 183px;
+  right: -7px;
+  top: 14px;
+  background: repeating-radial-gradient(#181716 0px 2px, #353432 3px 4px);
+  box-shadow: -4px 4px #12111144;
+}
+.mini-record::after {
+  content: '';
+  position: absolute;
+  inset: 28%;
+  border-radius: 50%;
+  background: radial-gradient(
+    var(--ink) 6%,
+    #fff 7% 11%,
+    var(--ink) 12% 14%,
+    var(--yellow) 15% 68%,
+    var(--ink) 69%
+  );
+  border: 2px solid;
+}
+.mini-record::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(transparent 0 100deg, #fff3 128deg, transparent 144deg 180deg);
+}
+.domain-body {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  flex: 1;
+  padding: 21px;
+}
+.domain-heading,
+.child {
+  justify-content: space-between;
+  gap: 4px;
+}
+.row-actions {
+  gap: 0;
+}
+.row-actions .icon-btn {
+  width: 30px;
+}
+.row-actions .icon-btn svg {
+  width: 16px;
+}
+.chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 2px 0 12px;
+}
+.chips a {
+  padding: 5px 10px;
+  background: #f4f1ea;
+  font-size: 13px;
+  border-radius: 6px;
+  font-weight: 570;
+  max-width: 100%;
+}
+.chips a:hover {
+  background: var(--yellow);
+}
+.domain-body > .btn {
+  margin-top: auto;
+  align-self: start;
+  font-size: 14px;
+}
+.child {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.child a {
+  min-width: 0;
+}
+.child a:hover strong {
+  text-decoration: underline;
+}
+.child strong {
+  font-weight: 660;
+}
+.child small {
+  display: block;
+  margin-top: 2px;
+}
+.child svg {
+  vertical-align: middle;
+}
+.child p {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.children > .btn {
+  margin-top: 18px;
+}
+@media (max-width: 1180px) {
+  .domain-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 770px) {
+  .round-item {
+    padding: 17px;
+    gap: 20px;
+  }
+  .round-summary {
+    width: 100%;
+  }
+  .round-summary .badge {
+    margin-left: auto;
+  }
+  .round-actions {
+    gap: 9px;
+  }
+  .round-actions .btn {
+    font-size: 14px;
+    min-height: 37px;
+    padding: 8px 11px;
+  }
+  .round-summary .album {
+    width: 44px;
+    height: 44px;
+  }
+}
+@media (max-width: 650px) {
+  .domain-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

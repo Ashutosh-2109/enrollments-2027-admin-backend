@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 115" fill="none" stroke="#1b1917" stroke-width="2.5" stroke-linejoin="round">
+  <g transform="rotate(-12 94 60)">
+   <rect x="37" y="26" width="120" height="75" rx="8" fill="#1b1917"/>
+   <rect x="33" y="22" width="120" height="75" rx="8" fill="#bba5fd"/>
+   <rect x="41" y="30" width="104" height="48" rx="5" fill="#fffaeb"/>
+   <path d="M42 52h102v21q0 4-4 4H46q-4 0-4-4Z" fill="#ff855e" stroke-width="1.6"/>
+   <path d="M42 63h102" stroke="#ffde54" stroke-width="6"/>
+   <path d="M53 97l6-13h68l6 13Z" fill="#937ae4"/><path d="M70 90h4m36 0h4"/>
+   <rect x="59" y="54" width="68" height="20" rx="10" fill="#222220"/>
+   <rect x="83" y="60" width="20" height="8" rx="1" fill="#ad96ea" stroke="none"/>
+   <circle cx="70" cy="64" r="7.5" fill="#fff"/><circle cx="116" cy="64" r="7.5" fill="#fff"/>
+   <circle cx="70" cy="64" r="2"/><circle cx="116" cy="64" r="2"/>
+   <path d="M43 88h3m94 0h3" stroke-linecap="round"/>
+   <text x="53" y="46" stroke="none" fill="#191919" font-family="Arial,sans-serif" font-weight="900" font-style="italic" font-size="12" letter-spacing=".7">SIDE A</text>
+   <path d="M105 38h29m-29 5h29" stroke-width="1.5"/>
+  </g>
+  <path d="M18 64Q2 58 5 51T20 52M13 79Q5 80 7 87M155 16l7-10M164 23l13-4" stroke-linecap="round"/>
+  <path d="M174 42q3 15 14 16-13 1-14 15-2-14-14-15 12-2 14-16Z" fill="#ffd954"/>
+  <path d="M35 21q1-8 8-10-7-1-8-9-1 8-8 9 7 1 8 10Z" fill="#161513" stroke-width="1"/>
+</svg>

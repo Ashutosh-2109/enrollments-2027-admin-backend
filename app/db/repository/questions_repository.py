@@ -107,3 +107,18 @@ class QuestionsRepository:
         question.last_modified_at = datetime.now(timezone.utc)
         self.db.put_item(self._to_item(question), condition=Attr(self.db.PK).exists())
         return question
+
+    def delete_question(
+        self, cycle: int, round_number: int, subdomain_code: str, question_id: str
+    ) -> None:
+        """Delete an existing question.
+
+        Raises:
+            ConditionFailedError: If the question does not exist.
+            DatabaseError: If the DynamoDB operation fails.
+        """
+        self.db.delete_item(
+            self._pk(cycle, round_number, subdomain_code),
+            self._sk(question_id),
+            condition=Attr(self.db.PK).exists(),
+        )
