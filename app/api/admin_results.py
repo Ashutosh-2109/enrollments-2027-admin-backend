@@ -6,18 +6,26 @@ from fastapi import APIRouter, Depends, Path
 
 from app.admin import results as service
 from app.admin.errors import http_errors
+from app.admin.pagination import Identifier
 from app.admin.schemas import AdminResultOut, CutoffRequest, CutoffResponse, ResultWrite
-from app.auth.dependencies import get_current_admin
-from app.config import Settings, get_settings
+from app.auth.dependencies import read_or_god
+from app.config import Settings
 from app.db.repository import (
     ApplicationsRepository,
+    AttemptsRepository,
+    QuestionsRepository,
+    ResponsesRepository,
     DomainsRepository,
     ResultsRepository,
     RoundsRepository,
     UsersRepository,
 )
 from app.dependencies import (
+    get_runtime_settings,
     get_applications_repository,
+    get_attempts_repository,
+    get_questions_repository,
+    get_responses_repository,
     get_domains_repository,
     get_results_repository,
     get_rounds_repository,
@@ -27,7 +35,7 @@ from app.dependencies import (
 router = APIRouter(
     prefix="/admin/results",
     tags=["admin-results"],
-    dependencies=[Depends(get_current_admin)],
+    dependencies=[Depends(read_or_god)],
 )
 
 RoundNumber = Annotated[int, Path(ge=1, le=99, description="Round number")]
@@ -40,17 +48,22 @@ RoundNumber = Annotated[int, Path(ge=1, le=99, description="Round number")]
 )
 async def post_result_endpoint(
     round_id: RoundNumber,
-    application_id: str,
+    application_id: Identifier,
     payload: ResultWrite,
-    settings: Settings = Depends(get_settings),
+    attempts: AttemptsRepository = Depends(get_attempts_repository),
+    questions: QuestionsRepository = Depends(get_questions_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    users: UsersRepository = Depends(get_users_repository),
 ) -> AdminResultOut:
     """Record a score for a closed round, replacing any earlier one.
 
-    The result is ``pending`` until a cutoff is applied, including when the
-    score of an already decided result is corrected.
+    Send written_score for a mixed attempt. The server adds MCQ marks.
+    An explicit score is a manual total. Changed totals remain pending until a cutoff.
+    Resubmitting an unchanged score preserves the current decision and cutoff.
 
     Response Status:
         200: Score saved.
@@ -60,13 +73,17 @@ async def post_result_endpoint(
     """
     with http_errors():
         return service.post_result(
-            settings.current_cycle,
+            settings,
             round_id,
             application_id,
             payload,
             rounds,
             applications,
             results,
+            users,
+            attempts,
+            questions,
+            responses,
         )
 
 
@@ -77,8 +94,8 @@ async def post_result_endpoint(
 )
 async def get_user_results_endpoint(
     round_id: RoundNumber,
-    user_id: str,
-    settings: Settings = Depends(get_settings),
+    user_id: Identifier,
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     users: UsersRepository = Depends(get_users_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
@@ -109,15 +126,16 @@ async def get_user_results_endpoint(
 )
 async def list_results_endpoint(
     round_id: RoundNumber,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    users: UsersRepository = Depends(get_users_repository),
 ) -> list[AdminResultOut]:
     """Return the round leaderboard, highest score first, or 404 ``round_not_found``."""
     with http_errors():
         return service.list_round_results(
-            settings.current_cycle, round_id, rounds, applications, results
+            settings.current_cycle, round_id, rounds, applications, results, users
         )
 
 
@@ -129,7 +147,7 @@ async def list_results_endpoint(
 async def apply_cutoff_endpoint(
     round_id: RoundNumber,
     payload: CutoffRequest,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     domains: DomainsRepository = Depends(get_domains_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
@@ -144,7 +162,7 @@ async def apply_cutoff_endpoint(
     """
     with http_errors():
         return service.apply_cutoff(
-            settings.current_cycle,
+            settings,
             round_id,
             payload,
             rounds,

@@ -24,6 +24,7 @@ class AdminApiSmokeTest(unittest.TestCase):
         )
         claims = {
             "uid": "demo",
+            "auth_time": 1700000000,
             "email": "demo@vitstudent.ac.in",
             "email_verified": True,
             "firebase": {"sign_in_provider": "google.com"},
@@ -42,10 +43,8 @@ class AdminApiSmokeTest(unittest.TestCase):
         overrides = {get_settings: lambda: settings, get_database: lambda: db}
         with (
             patch.dict(app.dependency_overrides, overrides),
-            patch.object(admin_api, "get_database", return_value=db),
-            patch.object(admin_api, "get_settings", return_value=settings),
-            patch.object(admin_api, "init_firebase") as init,
-            patch.object(admin_api.ConfigRepository, "get_app_flags", return_value=flags),
+            patch("app.main.init_firebase") as init,
+            patch("app.db.repository.ConfigRepository.get_app_flags", return_value=flags),
             patch("app.auth.dependencies.verify_id_token", return_value=claims),
             TestClient(app) as client,
         ):
@@ -57,7 +56,11 @@ class AdminApiSmokeTest(unittest.TestCase):
             self.assertEqual(client.get("/dashboard").status_code, 404)
             client.headers["Authorization"] = "Bearer local-test-token"
             self.assertEqual(client.post("/admin/login").json()["status"], "registered")
-            self.assertEqual(client.get("/admin/me").json()["user"]["id"], "demo")
+            account = client.get("/admin/me").json()["user"]
+            self.assertEqual((account["id"], account["role"]), ("demo", "admin"))
+            self.assertEqual(client.get("/admin/flags").status_code, 200)
+            self.assertEqual(client.get("/admin/admins").status_code, 403)
+            self.assertEqual(client.put("/admin/flags", json={"enrollment_open": True}).status_code, 403)
             self.assertEqual(client.get("/admin/counts").json(), {"students": 0, "admins": 0})
             for resource in ("domains", "rounds", "questions"):
                 with self.subTest(resource=resource):

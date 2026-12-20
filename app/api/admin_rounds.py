@@ -6,12 +6,21 @@ from fastapi import APIRouter, Depends, Path, status
 
 from app.admin import rounds as service
 from app.admin.errors import http_errors
+from app.admin.grading import grade_round
 from app.admin.schemas import RoundOut, RoundUpdate
-from app.auth.dependencies import get_current_admin
-from app.config import Settings, get_settings
+from app.auth.dependencies import read_or_god
+from app.config import Settings
 from app.db.models import Round
-from app.db.repository import DomainsRepository, QuestionsRepository, RoundsRepository
+from app.db.repository import (
+    ApplicationsRepository, AttemptsRepository, DomainsRepository, QuestionsRepository,
+    ResponsesRepository, ResultsRepository, RoundsRepository,
+)
 from app.dependencies import (
+    get_applications_repository,
+    get_attempts_repository,
+    get_responses_repository,
+    get_results_repository,
+    get_runtime_settings,
     get_domains_repository,
     get_questions_repository,
     get_rounds_repository,
@@ -20,7 +29,7 @@ from app.dependencies import (
 router = APIRouter(
     prefix="/admin",
     tags=["admin-rounds"],
-    dependencies=[Depends(get_current_admin)],
+    dependencies=[Depends(read_or_god)],
 )
 
 RoundNumber = Annotated[int, Path(ge=1, le=99, description="Round number")]
@@ -28,7 +37,7 @@ RoundNumber = Annotated[int, Path(ge=1, le=99, description="Round number")]
 
 @router.get("/rounds", response_model=list[RoundOut], summary="List rounds")
 async def list_rounds_endpoint(
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
 ) -> list[Round]:
     """Return every round of the current cycle with its status."""
@@ -43,7 +52,7 @@ async def list_rounds_endpoint(
 )
 async def create_round_endpoint(
     id: RoundNumber,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
 ) -> Round:
     """Create a draft round in the current cycle.
@@ -59,7 +68,7 @@ async def create_round_endpoint(
 @router.get("/round/{id}", response_model=RoundOut, summary="Get a round")
 async def get_round_endpoint(
     id: RoundNumber,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
 ) -> Round:
     """Return one round of the current cycle, or 404 ``round_not_found``."""
@@ -68,13 +77,21 @@ async def get_round_endpoint(
 
 
 @router.put("/round/{id}", response_model=RoundOut, summary="Change a round's status")
-async def update_round_endpoint(
+def update_round_endpoint(
     id: RoundNumber,
     payload: RoundUpdate,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
+    applications: ApplicationsRepository = Depends(get_applications_repository),
+    attempts: AttemptsRepository = Depends(get_attempts_repository),
+    questions: QuestionsRepository = Depends(get_questions_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
+    results: ResultsRepository = Depends(get_results_repository),
 ) -> Round:
     """Move a round through draft -> active -> closed, or reopen a closed round.
+
+    Closing scores assigned MCQ-only attempts. For an already closed round,
+    send grade_mcqs=true to process older attempts or retry incomplete grading.
 
     Response Status:
         200: Status changed, or already had the requested value.
@@ -82,9 +99,12 @@ async def update_round_endpoint(
         409: ``invalid_status_transition`` or ``another_round_active``.
     """
     with http_errors():
-        return service.update_round_status(
-            settings.current_cycle, id, payload.status, rounds
+        record = service.update_round_status(
+            settings, id, payload.status, rounds, grade_mcqs=payload.grade_mcqs,
         )
+        if record.grading_in_progress:
+            return grade_round(settings, record, rounds, applications, attempts, questions, responses, results)
+        return record
 
 
 @router.delete(
@@ -92,7 +112,7 @@ async def update_round_endpoint(
 )
 async def delete_round_endpoint(
     id: RoundNumber,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(get_runtime_settings),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     questions: QuestionsRepository = Depends(get_questions_repository),
     domains: DomainsRepository = Depends(get_domains_repository),

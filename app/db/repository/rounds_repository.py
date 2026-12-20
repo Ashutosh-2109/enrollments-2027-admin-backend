@@ -8,6 +8,7 @@ from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
 from ..models import Round, RoundStatus
+from .config_repository import ConfigRepository
 
 
 class RoundsRepository:
@@ -76,6 +77,7 @@ class RoundsRepository:
             self.db.PK: self._pk(round_.cycle),
             self.db.SK: self._sk(round_.number),
             "status": round_.status.value,
+            "grading_in_progress": round_.grading_in_progress,
             "created_at": round_.created_at,
             "last_modified_at": round_.last_modified_at,
         }
@@ -103,6 +105,8 @@ class RoundsRepository:
             cycle=int(pk.removeprefix("CYCLE#")),
             number=int(sk.removeprefix("ROUND#")),
             status=item["status"],
+            cutoff_in_progress=item.get("cutoff_in_progress"),
+            grading_in_progress=item.get("grading_in_progress", False),
             created_at=item["created_at"],
             last_modified_at=item["last_modified_at"],
         )
@@ -141,8 +145,8 @@ class RoundsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        item = self.db.get_item(self._pk(cycle), self._sk(number))
-        return self._from_item(item) if item is not None else None
+        items = self.db.query(self._pk(cycle), sk_eq=self._sk(number), consistent_read=True)
+        return self._from_item(items[0]) if items else None
 
     def get_rounds(self, cycle: int) -> list[Round]:
         """Retrieve all configured rounds in a cycle (UAP3, AAP5).
@@ -158,7 +162,7 @@ class RoundsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        items = self.db.query(self._pk(cycle), sk_begins_with="ROUND#")
+        items = self.db.query(self._pk(cycle), sk_begins_with="ROUND#", consistent_read=True)
         return [self._from_item(item) for item in items]
 
     def get_active_round(self, cycle: int) -> Round | None:
@@ -184,10 +188,73 @@ class RoundsRepository:
             self._pk(cycle),
             sk_begins_with="ROUND#",
             filter_condition=Attr("status").eq(RoundStatus.ACTIVE.value),
+            consistent_read=True,
         )
         if len(items) > 1:
             raise ValueError(f"Cycle {cycle} has multiple active rounds")
         return self._from_item(items[0]) if items else None
+
+    @classmethod
+    def check_revision(cls, snapshot: Round) -> dict:
+        """Pin validation to the round state observed before reading the results."""
+        return {"ConditionCheck": {
+            "Key": {"PK": cls._pk(snapshot.cycle), "SK": cls._sk(snapshot.number)},
+            "ConditionExpression": "#status = :old AND last_modified_at = :version",
+            "ExpressionAttributeNames": {"#status": "status"},
+            "ExpressionAttributeValues": {
+                ":old": snapshot.status.value, ":version": snapshot.last_modified_at,
+            },
+        }}
+
+    def save_review(
+        self,
+        snapshot: Round,
+        published_rounds: str,
+        *,
+        status: RoundStatus | None = None,
+        cutoff: str | None = None,
+        grading: bool = False,
+        score_write: dict | None = None,
+    ) -> Round:
+        """Serialize score changes, cutoff boundaries and transitions with publication."""
+        updated = snapshot.model_copy(update={
+            "status": status or snapshot.status,
+            "cutoff_in_progress": cutoff,
+            "grading_in_progress": grading,
+            "last_modified_at": datetime.now(timezone.utc),
+        })
+        change = self.check_revision(snapshot)["ConditionCheck"]
+        change["UpdateExpression"] = (
+            "SET #status = :new, last_modified_at = :now, cutoff_in_progress = :cutoff, "
+            "grading_in_progress = :grading"
+        )
+        change["ExpressionAttributeValues"].update({
+            ":new": updated.status.value, ":now": updated.last_modified_at, ":cutoff": cutoff,
+            ":grading": grading,
+        })
+        writes = [
+            ConfigRepository.check_publication(snapshot.cycle, published_rounds),
+            {"Update": change},
+        ]
+        # Different rounds have different revision keys. Serialise activation on
+        # a cycle-wide key outside the ROUND# range in the same transaction.
+        slot = {"PK": self._pk(snapshot.cycle), "SK": "ACTIVE_ROUND"}
+        if status is RoundStatus.ACTIVE:
+            writes.append({"Put": {
+                "Item": {**slot, "round_number": snapshot.number},
+                "ConditionExpression": "attribute_not_exists(PK)",
+            }})
+        elif status is RoundStatus.CLOSED:
+            writes.append({"Delete": {
+                "Key": slot,
+                # Rounds activated before this guard was introduced have no slot.
+                "ConditionExpression": "attribute_not_exists(PK) OR round_number = :number",
+                "ExpressionAttributeValues": {":number": snapshot.number},
+            }})
+        if score_write is not None:
+            writes.append(score_write)
+        self.db.transact_write(writes)
+        return updated
 
     def update_round(self, round_: Round) -> Round:
         """Replace an existing round without creating a missing record.

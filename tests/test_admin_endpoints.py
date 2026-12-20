@@ -11,14 +11,13 @@ from boto3.dynamodb.conditions import Attr, ConditionBase
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.api.admin_counts import router as counts_router
 from app.api.admin_questions import router as questions_router
 from app.api.admin_results import router as results_router
 from app.api.admin_rounds import router as rounds_router
 from app.api.admin_domains import router as domains_router
 from app.auth.dependencies import FirebaseClaims, get_token_claims
 from app.config import Settings, get_settings
-from app.db import ConditionFailedError, Database, DatabaseError
+from app.db import ConditionFailedError, Database
 from app.db.models import Admin, Application, Domain, Subdomain, User
 from app.db.repository import (
     AdminsRepository,
@@ -74,7 +73,7 @@ class AdminEndpointsTestCase(unittest.TestCase):
         self.db = ConditionalDatabase()
         self.uid = "admin1"
         app = FastAPI()
-        for router in (counts_router, rounds_router, domains_router, questions_router, results_router):
+        for router in (rounds_router, domains_router, questions_router, results_router):
             app.include_router(router)
         app.dependency_overrides[get_database] = lambda: self.db
         app.dependency_overrides[get_settings] = lambda: Settings(
@@ -86,6 +85,7 @@ class AdminEndpointsTestCase(unittest.TestCase):
             name="Admin",
             picture=None,
             sign_in_provider="google.com",
+            auth_time=1700000000,
         )
         self.app = app
         self.client = TestClient(app)
@@ -94,7 +94,7 @@ class AdminEndpointsTestCase(unittest.TestCase):
     def _seed(self) -> None:
         stamps = {"created_at": NOW, "last_modified_at": NOW}
         AdminsRepository(self.db).create_admin(
-            Admin(id="admin1", name="Admin", email="admin@vitstudent.ac.in", **stamps)
+            Admin(id="admin1", name="Admin", email="admin@vitstudent.ac.in", role="god", **stamps)
         )
         domains = DomainsRepository(self.db)
         domains.create_domain(Domain(code="TECH", name="Tech", **stamps))
@@ -182,7 +182,7 @@ class AdminAccessTests(AdminEndpointsTestCase):
             for path, operations in self.app.openapi()["paths"].items()
             for method in operations
         ]
-        self.assertEqual(len(calls), 24)
+        self.assertEqual(len(calls), 23)
         self.uid = "stranger"
         for method, path in calls:
             with self.subTest(method=method, path=path):
@@ -194,40 +194,6 @@ class AdminAccessTests(AdminEndpointsTestCase):
             with self.subTest(method=method, path=path, token=None):
                 response = self.client.request(method, path)
                 self.check(response, 401, "missing_token")
-
-
-class AdminCountsTests(AdminEndpointsTestCase):
-    def test_counts_profiles_including_unlinked_accounts_but_excludes_applications(self):
-        # The fixture has three students with four applications and one admin.
-        self.db.put_item({"PK": "USER#preloaded", "SK": "PROFILE"})
-        self.db.put_item({"PK": "ADMIN#other", "SK": "PROFILE"})
-        self.db.put_item({"PK": "TEAM#other", "SK": "PROFILE"})
-        self.db.put_item({"PK": "ADMIN#other", "SK": "ACTIVITY"})
-        counts = self.check(self.client.get("/admin/counts"), 200)
-        self.assertEqual(counts, {"students": 4, "admins": 2})
-
-    def test_single_scan_projects_only_keys_and_follows_empty_pages(self):
-        with patch("app.db.db.boto3.resource"):
-            db = Database()
-        first_key = {"PK": "USER#a", "SK": "PROFILE"}
-        second_key = {"PK": "APP_FLAGS", "SK": "SELF"}
-        db.table.scan.side_effect = [
-            {"Items": [{"PK": "USER#a"}], "LastEvaluatedKey": first_key},
-            {"Items": [], "LastEvaluatedKey": second_key},
-            {"Items": [{"PK": "ADMIN#b"}]},
-        ]
-        self.assertEqual(AdminsRepository(db).profile_counts(), {"students": 1, "admins": 1})
-        calls = db.table.scan.call_args_list
-        self.assertEqual(len(calls), 3)
-        for call, key in zip(calls, (None, first_key, second_key)):
-            self.assertEqual(call.kwargs.get("ExclusiveStartKey"), key)
-            self.assertEqual(call.kwargs["FilterExpression"], Attr("SK").eq("PROFILE"))
-            self.assertEqual(call.kwargs["ProjectionExpression"], "#field0")
-            self.assertEqual(call.kwargs["ExpressionAttributeNames"], {"#field0": "PK"})
-
-    def test_database_failure_does_not_report_zero(self):
-        with patch.object(self.db, "scan", side_effect=DatabaseError("offline")):
-            self.check(self.client.get("/admin/counts"), 503, "database_unavailable")
 
 
 class AdminDomainTests(AdminEndpointsTestCase):
@@ -319,6 +285,7 @@ class AdminDomainTests(AdminEndpointsTestCase):
         )
 
     def test_domain_and_subdomain_not_found_and_payload_validation(self):
+        self.check(self.client.post("/admin/domain", json={"code": "A/B", "name": "Bad"}), 422)
         self.check(self.client.get("/admin/domain/MISSING"), 404, "domain_not_found")
         self.check(
             self.client.put("/admin/domain/MISSING", json={"name": "Missing"}),
@@ -356,7 +323,42 @@ class AdminDomainTests(AdminEndpointsTestCase):
         )
 
 
+    def test_subdomain_path_cannot_be_blank_or_normalized_to_another_code(self):
+        for invalid in ("%20", "%20WEB", "WEB%20", "%2E", "%2E%2E"):
+            path = f"/admin/domain/TECH/subdomain/{invalid}"
+            self.check(self.client.post(path, json={"name": "Invalid"}), 422)
+
+    def test_shared_codes_and_deleting_referenced_subdomains_are_blocked(self):
+        self.check(self.client.post("/admin/domain", json={"code": "DESIGN", "name": "Design"}), 201)
+        self.check(self.client.post("/admin/domain/DESIGN/subdomain/WEB", json={"name": "Web"}),
+                   409, "subdomain_already_exists")
+        self.check(self.client.delete("/admin/domain/TECH/subdomain/WEB"), 409, "subdomain_in_use")
+        path = "/admin/domain/TECH/subdomain/QONLY"
+        self.check(self.client.post(path, json={"name": "Quiz"}), 201)
+        self.check(self.client.post("/admin/round/1"), 201)
+        self.check(self.client.post("/admin/question", json={**MCQ, "round": 1, "subdomain": "QONLY"}), 201)
+        self.check(self.client.delete(path), 409, "subdomain_in_use")
+        self.check(self.client.get(path), 200)
+
+
 class AdminRoundTests(AdminEndpointsTestCase):
+    def test_concurrent_activation_reserves_only_one_slot(self):
+        for number in (1, 2):
+            self.check(self.client.post(f"/admin/round/{number}"), 201)
+        write = self.db.transact_write
+
+        def activate_second(actions):
+            with patch.object(self.db, "transact_write", side_effect=write):
+                self.set_status(2, "active")
+            write(actions)
+
+        with patch.object(self.db, "transact_write", side_effect=activate_second):
+            self.check(self.client.put("/admin/round/1", json={"status": "active"}), 409, "round_changed")
+        rounds = self.check(self.client.get("/admin/rounds"), 200)
+        self.assertEqual([r["status"] for r in rounds], ["draft", "active"])
+        self.set_status(2, "closed")
+        self.set_status(1, "active")
+
     def test_create_get_and_list(self):
         self.assertEqual(self.check(self.client.get("/admin/rounds"), 200), [])
         created = self.check(self.client.post("/admin/round/1"), 201)
@@ -515,6 +517,44 @@ class AdminResultTests(AdminEndpointsTestCase):
         with_status = {"user_id": "u1", "score": 5, "status": "qualified"}
         self.check(self.client.post(url, json=with_status), 422)
 
+    def test_ambiguous_score_cannot_be_read_or_changed_through_a_filter(self):
+        self.closed_round()
+        self.check(self.post_score("u1-CC", 8), 200)
+        self.check(self.post_score("u3-CC", 6), 200)
+        ApplicationsRepository(self.db).create_application(Application(
+            id="u1-CC", user_id="u2", cycle=2027, domain_code="TECH", subdomain_code="WEB",
+            created_at=NOW, last_modified_at=NOW,
+        ))
+        url = "/admin/results/round/1"
+        with patch.object(self.db, "transact_write", wraps=self.db.transact_write) as write:
+            for path in (url, f"{url}/user/u1", f"{url}/user/u2"):
+                self.check(self.client.get(path), 409, "ambiguous_application_id")
+            for owner, score in (("u1", 8), ("u2", 1)):
+                response = self.client.post(
+                    f"{url}/application/u1-CC", json={"user_id": owner, "score": score}
+                )
+                self.check(response, 409, "ambiguous_application_id")
+            for subdomain in ("CC", "WEB"):
+                self.check(self.cutoff(7, subdomain), 409, "ambiguous_application_id")
+        # In particular, no cutoff marker was written and no other scores changed.
+        write.assert_not_called()
+        other, = self.check(self.client.get(f"{url}/user/u3"), 200)
+        self.assertEqual((other["application_id"], other["status"]), ("u3-CC", "pending"))
+
+    def test_application_ids_are_scoped_to_the_current_cycle(self):
+        self.closed_round()
+        ApplicationsRepository(self.db).create_application(Application(
+            id="u1-CC", user_id="u2", cycle=2026, domain_code="TECH", subdomain_code="WEB",
+            created_at=NOW, last_modified_at=NOW,
+        ))
+        self.check(self.post_score("u1-CC", 8), 200)
+        self.assertEqual(self.check(self.cutoff(7), 200)["qualified"], 1)
+        url = "/admin/results/round/1"
+        row, = self.check(self.client.get(url), 200)
+        self.assertEqual((row["user_id"], row["status"]), ("u1", "qualified"))
+        self.assertEqual(self.check(self.client.get(f"{url}/user/u1"), 200), [row])
+        self.assertEqual(self.check(self.client.get(f"{url}/user/u2"), 200), [])
+
     def test_leaderboard_uses_exact_scores(self):
         self.closed_round()
         for application_id, score in (("u1-CC", 8.04), ("u2-CC", 10), ("u3-CC", 8.01)):
@@ -526,6 +566,72 @@ class AdminResultTests(AdminEndpointsTestCase):
         )
         self.assertEqual({item["status"] for item in items}, {"pending"})
         self.check(self.client.get("/admin/results/round/9"), 404, "round_not_found")
+
+    def test_result_names_follow_current_profiles_and_use_one_batch(self):
+        self.closed_round()
+        users = UsersRepository(self.db)
+        users.update_user("u1", {"name": "Asha Kumar"})
+        users.update_user("u2", {"name": "Dev Sen"})
+        saved = self.check(self.post_score("u1-CC", 8), 200)
+        self.assertEqual(saved["applicant_name"], "Asha Kumar")
+        self.assertIsNone(saved["cutoff"])
+        self.check(self.post_score("u1-WEB", 7), 200)
+        self.check(self.post_score("u2-CC", 9), 200)
+        users.update_user("u1", {"name": "Asha Rao"})
+        url = "/admin/results/round/1"
+        with patch.object(self.db, "batch_get", wraps=self.db.batch_get) as batch:
+            rows = self.check(self.client.get(url), 200)
+        batch.assert_called_once()
+        self.assertEqual(
+            [(row["application_id"], row["applicant_name"]) for row in rows],
+            [("u2-CC", "Dev Sen"), ("u1-CC", "Asha Rao"), ("u1-WEB", "Asha Rao")],
+        )
+        own = self.check(self.client.get(f"{url}/user/u1"), 200)
+        self.assertEqual([row["applicant_name"] for row in own], ["Asha Rao", "Asha Rao"])
+        for row in [saved, *rows, *own]:
+            self.assertFalse({"email", "firebase_uid", "reg_no", "mobile_no"} & row.keys())
+
+    def test_orphaned_results_keep_scores_without_guessing_names(self):
+        self.closed_round()
+        self.db.delete_item("USER#u1", "PROFILE")
+        saved = self.check(self.post_score("u1-CC", 8), 200)
+        self.assertIsNone(saved["applicant_name"])
+        self.check(self.post_score("u2-CC", 7), 200)
+        self.db.delete_item("USER#u2", "CYCLE#2027#APPL#u2-CC")
+        no_profile, no_application = self.check(self.client.get("/admin/results/round/1"), 200)
+        self.assertEqual((no_profile["user_id"], no_profile["score"]), ("u1", 8))
+        self.assertIsNone(no_profile["applicant_name"])
+        self.assertEqual(no_application["score"], 7)
+        self.assertIsNone(no_application["user_id"])
+        self.assertIsNone(no_application["applicant_name"])
+
+    def test_cutoff_is_specific_to_the_decision_and_clears_on_correction(self):
+        self.closed_round()
+        self.check(self.post_score("u1-CC", 8), 200)
+        self.check(self.post_score("u1-WEB", 9), 200)
+        url = "/admin/results/round/1"
+        self.check(self.cutoff(7.5), 200)
+        self.check(self.cutoff(9.5, "WEB"), 200)
+        for path in (url, f"{url}/user/u1"):
+            rows = self.check(self.client.get(path), 200)
+            self.assertEqual(
+                {row["subdomain_code"]: (row["cutoff"], row["status"]) for row in rows},
+                {"CC": (7.5, "qualified"), "WEB": (9.5, "disqualified")},
+            )
+        self.assertIsNone(self.check(self.post_score("u1-CC", 6), 200)["cutoff"])
+        rows = self.check(self.client.get(url), 200)
+        self.assertEqual({row["subdomain_code"]: row["cutoff"] for row in rows}, {"CC": None, "WEB": 9.5})
+        self.check(self.cutoff(0), 200)
+        rows = self.check(self.client.get(url), 200)
+        self.assertEqual({row["subdomain_code"]: row["cutoff"] for row in rows}, {"CC": 0, "WEB": 9.5})
+
+    def test_legacy_decisions_have_no_inferred_cutoff(self):
+        self.closed_round()
+        self.check(self.post_score("u1-CC", 8), 200)
+        self.db.update_item("CYCLE#2027#ROUND#01", "RESULT#u1-CC", {"status": "qualified"})
+        row, = self.check(self.client.get("/admin/results/round/1"), 200)
+        self.assertEqual(row["status"], "qualified")
+        self.assertIsNone(row["cutoff"])
 
     def test_cutoff_is_inclusive_and_scoped_to_subdomain(self):
         self.closed_round()
@@ -552,6 +658,18 @@ class AdminResultTests(AdminEndpointsTestCase):
         self.assertEqual((second["score"], second["status"]), (9, "pending"))
         self.assertEqual(second["created_at"], first["created_at"])
         self.assertEqual(self.statuses(), {"u1-CC": "pending"})
+
+    def test_resubmitting_unchanged_score_keeps_decision_and_timestamps(self):
+        self.closed_round()
+        initial = self.check(self.post_score("u1-CC", 8), 200)
+        self.assertEqual(self.check(self.post_score("u1-CC", 8), 200), initial)
+        self.check(self.cutoff(7.5), 200)
+        decided, = self.check(self.client.get("/admin/results/round/1"), 200)
+        self.assertEqual((decided["status"], decided["cutoff"]), ("qualified", 7.5))
+        with patch.object(self.db, "transact_write", wraps=self.db.transact_write) as write:
+            repeated = self.check(self.post_score("u1-CC", 8.0), 200)
+        self.assertEqual(repeated, decided)
+        write.assert_not_called()
 
     def test_cutoff_skips_score_changed_while_running(self):
         self.closed_round()

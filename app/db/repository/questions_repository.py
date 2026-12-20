@@ -80,6 +80,7 @@ class QuestionsRepository:
         items = self.db.query(
             self._pk(cycle, round_number, subdomain_code),
             sk_begins_with="QUESTION#",
+            consistent_read=True,
         )
         return [
             self._from_item(item, cycle, round_number, subdomain_code) for item in items

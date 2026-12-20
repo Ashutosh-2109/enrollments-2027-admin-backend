@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr
 
+from app.db.models.admin import AdminRole
+
 LoginStatus = Literal["registered", "not_listed"]
 
 class AdminOut(BaseModel):
@@ -16,6 +18,7 @@ class AdminOut(BaseModel):
     id: str
     name: str
     email: EmailStr
+    role: AdminRole
     created_at: datetime
     last_modified_at: datetime
 

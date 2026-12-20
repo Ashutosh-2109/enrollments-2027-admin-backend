@@ -35,6 +35,9 @@ class Round(BaseModel):
     cycle: int
     number: int = Field(ge=1)
     status: RoundStatus = RoundStatus.DRAFT
+    # Internal marker for a cutoff that has not completed. Retrying it is safe.
+    cutoff_in_progress: str | None = Field(default=None, exclude=True)
+    grading_in_progress: bool = False
 
     created_at: datetime
     last_modified_at: datetime

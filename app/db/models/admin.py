@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
+
+AdminRole = Literal["admin", "god"]
 
 
 class Admin(BaseModel):
@@ -20,6 +23,7 @@ class Admin(BaseModel):
     id: str
     name: str = Field(min_length=1)
     email: EmailStr
+    role: AdminRole = "admin"
     firebase_uid: str | None = None
 
     created_at: datetime

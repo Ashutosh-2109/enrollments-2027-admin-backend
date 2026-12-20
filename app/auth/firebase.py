@@ -5,7 +5,9 @@ import logging
 from functools import lru_cache
 
 import firebase_admin
-from firebase_admin import auth, credentials
+from firebase_admin import auth, credentials, exceptions
+from google.auth.exceptions import GoogleAuthError
+from requests.exceptions import RequestException
 
 from app.config import Settings, get_settings
 
@@ -21,7 +23,7 @@ class TokenVerificationError(FirebaseError):
     """Raised when an ID token is missing, malformed, expired, or revoked"""
 
 class TokenVerificationUnavailable(FirebaseError):
-    """Raised when Firebase public keys cannot be fetched"""
+    """Raised when Firebase cannot confirm a token or check revocation."""
 
 def _build_credential(settings: Settings) -> credentials.Base:
     """
@@ -73,8 +75,8 @@ def verify_id_token(id_token: str) -> dict:
     Raises:
         TokenVerificationError: If the token is malformed, expired, revoked,
             or belongs to a disabled user
-        TokenVerificationUnavailable: If Firebase's signing certificates
-            cannot be fetched.
+        TokenVerificationUnavailable: If the certificate or revocation
+            check is unavailable.
         FirebaseConfigurationError: If the Admin SDK is not configured.
     """
     init_firebase()
@@ -86,12 +88,11 @@ def verify_id_token(id_token: str) -> dict:
         auth.ExpiredIdTokenError,
         auth.RevokedIdTokenError,
         auth.UserDisabledError,
+        auth.UserNotFoundError,
     ) as e:
         raise TokenVerificationError("Invalid or expired authentication token") from e
     except ValueError as e:
         raise TokenVerificationError("Malformed authentication token") from e
-    except auth.CertificateFetchError as e:
-        raise TokenVerificationUnavailable(
-            "Unable to fetch Firebase signing certificates"
-        ) from e
+    except (exceptions.FirebaseError, GoogleAuthError, RequestException) as e:
+        raise TokenVerificationUnavailable("Unable to verify the Firebase session") from e
 

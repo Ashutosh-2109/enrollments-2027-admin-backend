@@ -5,8 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from boto3.dynamodb.conditions import Attr
+
 from ..db import Database
-from ..models import RoundAttempt
+from ..models import Round, RoundAttempt
+from .rounds_repository import RoundsRepository
 
 
 class AttemptsRepository:
@@ -70,7 +73,7 @@ class AttemptsRepository:
             last_modified_at=item["last_modified_at"],
         )
 
-    def create_attempt(self, attempt: RoundAttempt) -> RoundAttempt:
+    def create_attempt(self, attempt: RoundAttempt, *, active_round: Round | None = None) -> RoundAttempt:
         """Persist a new attempt without overwriting an existing attempt.
 
         Args:
@@ -87,8 +90,23 @@ class AttemptsRepository:
         now = datetime.now(timezone.utc)
         attempt.created_at = now
         attempt.last_modified_at = now
-        self.db.put_item(self._to_item(attempt), overwrite=False)
+        if active_round:
+            self.db.transact_write([
+                RoundsRepository.check_revision(active_round),
+                {"Put": {"Item": self._to_item(attempt), "ConditionExpression": "attribute_not_exists(PK)"}},
+            ])
+        else:
+            self.db.put_item(self._to_item(attempt), overwrite=False)
         return attempt
+
+    def round_assignments(self, cycle: int, round_number: int) -> dict[str, list[str]]:
+        """Load only the question IDs actually assigned for this round."""
+        prefix = f"CYCLE#{cycle}#ROUND#{round_number:02d}#APPL#"
+        items = self.db.scan(
+            filter_condition=Attr(self.db.PK).begins_with(prefix) & Attr(self.db.SK).eq(self.ATTEMPT_SK),
+            projection=(self.db.PK, "question_ids"), consistent_read=True,
+        )
+        return {item[self.db.PK].removeprefix(prefix): item["question_ids"] for item in items}
 
     def get_attempt(
         self, cycle: int, round_number: int, application_id: str
@@ -104,12 +122,15 @@ class AttemptsRepository:
             RoundAttempt | None: Matching attempt, or ``None`` if not started.
 
         Raises:
-            DatabaseError: If the DynamoDB ``GetItem`` operation fails.
+            DatabaseError: If the DynamoDB query fails.
             ValueError: If parameters or stored item fail validation.
         """
-        item = self.db.get_item(
-            self._pk(cycle, round_number, application_id), self.ATTEMPT_SK
+        # A just-reset attempt must disappear from both the student and admin views.
+        rows = self.db.query(
+            self._pk(cycle, round_number, application_id),
+            sk_eq=self.ATTEMPT_SK,
+            consistent_read=True,
         )
-        if item is None:
+        if not rows:
             return None
-        return self._from_item(item, cycle, round_number, application_id)
+        return self._from_item(rows[0], cycle, round_number, application_id)

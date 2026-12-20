@@ -31,6 +31,7 @@ class RoundResult(BaseModel):
         application_id: Identifier of the application associated with
             the result.
         score: Numerical score achieved by the student.
+        cutoff: Threshold used for the last decision, if recorded.
             Must be greater than or equal to zero.
         status: Qualification outcome represented by ResultStatus.
             Can be PENDING, QUALIFIED or DISQUALIFIED.
@@ -42,6 +43,10 @@ class RoundResult(BaseModel):
     round_number: int = Field(ge=1)
     application_id: str
     score: float = Field(ge=0)
+    # Null on legacy totals and explicit admin overrides. Zero is a graded score.
+    mcq_score: int | None = Field(default=None, ge=0)
+    written_score: float | None = Field(default=None, ge=0)
+    cutoff: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     status: ResultStatus
 
     created_at: datetime

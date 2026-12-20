@@ -4,9 +4,9 @@ A React and TypeScript portal for the dashboard, recruitment setup, candidates, 
 
 ## Run with the local API
 
-Use Node 22.12+ or 24. Run `npm ci` once in this directory. The full API lives in the separate `feature/routes` checkout. In this workspace the checkout is at `tmp/routes` under the repository root.
+Use Node 22.12+ or 24. Run `npm ci` once in this directory. The `feature/frontend` branch includes the full FastAPI backend at the repository root.
 
-1. Start DynamoDB Local, Firebase Auth Emulator and FastAPI using `docs/local-development.md` in the backend checkout. Check [API health](http://127.0.0.1:8000/health).
+1. Start DynamoDB Local, Firebase Auth Emulator and FastAPI using the [local setup guide](../docs/local-development.md). Check [API health](http://127.0.0.1:8000/health).
 2. Run `npm run dev:local` in this directory. Open [localhost:8080](http://localhost:8080) and choose **Sign in as local admin** or **Sign in as local super admin**. The **Local API** badge indicates the development environment.
 3. A new local database has six fictional students, seven applications and two admin accounts. Changes, including role changes, persist in DynamoDB Local across browsers and restarts. Use fictional details only. No cloud credentials are needed.
 
@@ -43,7 +43,7 @@ Each correct assigned MCQ earns 1 mark. Incorrect and skipped answers earn 0. Cl
 
 For an older closed round, a super admin can use **Candidates → Evaluation → Grade MCQs**. This applies to the entire round and preserves manual totals. Mixed attempts show the MCQ subtotal. Enter only the **Written marks** in the review panel. The server adds the MCQ marks once. For written-only attempts, enter a total score. Super admins apply cutoffs after scoring and publish separately in Settings.
 
-Live mode requires the Candidates and Account endpoints on `feature/routes`, including `GET /admin/candidates`, `GET /admin/candidates/{user_id}`, the student and application routes, and `GET /admin/applications/{application_id}/responses/round/{round_id}`. The Account page at `/profile` shows the signed-in admin. Logout calls `POST /admin/logout` before Firebase sign-out and clears cached data. The login screen reports if server logout could not be confirmed.
+See [Candidates and Account](../docs/candidates-account.md) for role permissions and API routes. The Account page at `/profile` shows the signed-in admin. Logout calls `POST /admin/logout` before Firebase sign-out and clears cached data. The login screen reports if server logout could not be confirmed.
 
 ## Results and Settings
 
@@ -67,7 +67,7 @@ Run `npm test -- tests/results-settings.spec.ts tests/api-connections.spec.ts` f
 
 ### Run FastAPI with your own Firebase and DynamoDB settings
 
-Use the updated `feature/routes` checkout for FastAPI and `feature/frontend` for Vite. The older Python snapshot on the frontend branch and its admin-only development entrypoint lack the settings endpoints.
+Run FastAPI from the repository root and Vite from `frontend/`. The optional `devtools.admin_api:app` entry point serves the same admin permissions and omits student routes.
 
 In the backend checkout, install the Python requirements and configure `.env` with `FIREBASE_PROJECT_ID`, an appropriate Firebase credential source, `DYNAMODB_TABLE_NAME`, `AWS_REGION` and an AWS credential source. Set `CORS_ORIGINS` to the UI origin (default http://localhost:8080). Use a development table.
 
@@ -83,4 +83,4 @@ Verify that `/docs` lists `GET /admin/counts` as well as both `GET` and `PUT` on
 - Questions use round, subdomain code and ID together. Use distinct subdomain codes across the catalog. A subdomain with linked applications or questions in any cycle cannot be deleted.
 - `npm run build` checks TypeScript and builds into `dist/`. Configure the static host to return `index.html` on browser routes. Set live mode before building a live deployment. Rollup uses its WebAssembly package to support Windows machines that block the native bundler.
 - `npm test` starts a dedicated demo server on port 8081. Playwright uses installed Chrome by default. Set `BROWSER_CHANNEL=msedge` to use Edge.
-- For a connected check, start the two emulators. From the `feature/routes` directory run `python ../../frontend/integration/check_portal.py` using the backend virtual environment. Adjust the script path for other checkout layouts. It uses ports 8001 and 8082 and a disposable table. It checks all operations in the API schema, including writes, reloads, logout and result visibility for a linked test student. It leaves the regular local table unchanged.
+- For a connected check, start the two emulators. From the repository root run `python frontend/integration/check_portal.py` using the backend virtual environment. It uses ports 8001 and 8082 and a disposable table. It checks all operations in the API schema, including both admin roles, writes, reloads, logout and result visibility for a linked test student. It leaves the regular local table unchanged.

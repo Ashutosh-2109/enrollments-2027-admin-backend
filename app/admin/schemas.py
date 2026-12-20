@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.db.models import QuestionType, ResultStatus, RoundStatus
 
@@ -17,9 +17,16 @@ class _Payload(BaseModel):
 class DomainWrite(_Payload):
     """Fields editable when creating or replacing a domain."""
 
-    code: str = Field(min_length=1, pattern=r"^[^#]+$")
+    code: str = Field(min_length=1, pattern=r"^[^#/]+$")
     name: str = Field(min_length=1)
     desc: str = ""
+
+    @field_validator("code")
+    @classmethod
+    def routable_code(cls, code: str) -> str:
+        if code in {".", ".."}:
+            raise ValueError("Use a code that can be addressed in the URL.")
+        return code
 
 
 class DomainUpdate(_Payload):
@@ -65,6 +72,7 @@ class RoundUpdate(_Payload):
     """Payload for ``PUT /admin/round/{id}``."""
 
     status: RoundStatus
+    grade_mcqs: bool = False
 
 
 class RoundOut(BaseModel):
@@ -73,6 +81,7 @@ class RoundOut(BaseModel):
     cycle: int
     number: int
     status: RoundStatus
+    grading_in_progress: bool
     created_at: datetime
     last_modified_at: datetime
 
@@ -123,28 +132,40 @@ class AdminQuestionOut(BaseModel):
 class ResultWrite(_Payload):
     """Payload for ``POST /admin/results/round/{id}/application/{id}``.
 
-    There is no status field: a posted score is always pending until a cutoff
-    is applied.
+    New or changed scores remain pending until a cutoff is applied.
+    Repeating the same score preserves the existing decision.
     """
 
     user_id: str = Field(min_length=1)
-    score: float = Field(ge=0, le=MAX_SCORE, allow_inf_nan=False)
+    score: float | None = Field(default=None, ge=0, le=MAX_SCORE, allow_inf_nan=False)
+    written_score: float | None = Field(default=None, ge=0, le=MAX_SCORE, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def one_score(self) -> ResultWrite:
+        if (self.score is None) == (self.written_score is None):
+            raise ValueError("Send either a total score or written_score.")
+        return self
 
 
 class AdminResultOut(BaseModel):
     """Admin representation of a round result.
 
     ``user_id`` and ``subdomain_code`` come from the application and are null
-    if that application no longer exists.
+    if that application no longer exists. The name comes from the current
+    profile. Pending scores and legacy decisions may have no recorded cutoff.
     """
 
     cycle: int
     round_number: int
     application_id: str
     user_id: str | None
+    applicant_name: str | None
     subdomain_code: str | None
     score: float
+    mcq_score: int | None = None
+    written_score: float | None = None
     status: ResultStatus
+    cutoff: float | None = None
     created_at: datetime
     last_modified_at: datetime
 

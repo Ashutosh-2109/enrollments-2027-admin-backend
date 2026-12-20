@@ -7,7 +7,8 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
-from ..models import ResultStatus, RoundResult
+from ..models import ResultStatus, Round, RoundResult
+from .rounds_repository import RoundsRepository
 
 
 class ResultsRepository:
@@ -131,7 +132,7 @@ class ResultsRepository:
         """
         clean_user_id = self._validate_user_id(user_id)
         pk = self._pk(result.cycle, result.round_number)
-        return {
+        item = {
             self.db.PK: pk,
             self.db.SK: self._sk(result.application_id),
             "score": result.score,
@@ -147,6 +148,13 @@ class ResultsRepository:
                 result.score, clean_user_id, result.application_id
             ),
         }
+        if result.mcq_score is not None:
+            item["mcq_score"] = result.mcq_score
+        if result.written_score is not None:
+            item["written_score"] = result.written_score
+        if result.cutoff is not None and result.status is not ResultStatus.PENDING:
+            item["cutoff"] = result.cutoff
+        return item
 
     def _from_item(self, item: dict[str, Any]) -> RoundResult:
         """Convert a stored item into a validated model.
@@ -173,6 +181,9 @@ class ResultsRepository:
             round_number=int(number),
             application_id=sk.removeprefix("RESULT#"),
             score=item["score"],
+            mcq_score=item.get("mcq_score"),
+            written_score=item.get("written_score"),
+            cutoff=item.get("cutoff") if item["status"] != ResultStatus.PENDING else None,
             status=item["status"],
             created_at=item["created_at"],
             last_modified_at=item["last_modified_at"],
@@ -220,8 +231,26 @@ class ResultsRepository:
             ValueError: If key parsing or model validation fails.
             KeyError: If a stored item is missing a required attribute.
         """
-        item = self.db.get_item(self._pk(cycle, round_number), self._sk(application_id))
-        return self._from_item(item) if item is not None else None
+        rows = self.db.query(
+            self._pk(cycle, round_number), sk_eq=self._sk(application_id), consistent_read=True
+        )
+        return self._from_item(rows[0]) if rows else None
+
+    def score_write(
+        self, result: RoundResult, user_id: str, previous: RoundResult | None
+    ) -> dict:
+        """A score write to commit together with a new review revision."""
+        put = {"Item": self._to_item(result, user_id)}
+        if previous is None:
+            put["ConditionExpression"] = "attribute_not_exists(PK)"
+        else:
+            put["ConditionExpression"] = "last_modified_at = :version"
+            put["ExpressionAttributeValues"] = {":version": previous.last_modified_at}
+        return {"Put": put}
+
+    def save_grades(self, review: Round, writes: list[dict]) -> None:
+        """A retry supersedes the old worker through the round revision."""
+        self.db.transact_write([RoundsRepository.check_revision(review), *writes])
 
     def get_results_for_round(self, cycle: int, round_number: int) -> list[RoundResult]:
         """Retrieve the round leaderboard, highest score first, via ``GSI4`` (AAP7).
@@ -355,7 +384,9 @@ class ResultsRepository:
         )
         return [self._from_item(item) for item in items]
 
-    def update_result_status(self, result: RoundResult, status: ResultStatus) -> None:
+    def update_result_status(
+        self, result: RoundResult, status: ResultStatus, review: Round, cutoff: float
+    ) -> None:
         """Set the status of a result, provided its score has not changed.
 
         No GSI key contains the status, so ``user_id`` is not needed here.
@@ -363,15 +394,24 @@ class ResultsRepository:
         Args:
             result: Result snapshot on which the status decision was based.
             status: New qualification status.
+            review: The round revision held by this cutoff operation.
+            cutoff: The threshold that led to the decision.
 
         Raises:
             ConditionFailedError: If the result is missing or its score changed
                 after ``result`` was read.
             DatabaseError: If a DynamoDB operation fails.
         """
-        self.db.update_item(
-            self._pk(result.cycle, result.round_number),
-            self._sk(result.application_id),
-            {"status": status.value, "last_modified_at": datetime.now(timezone.utc)},
-            condition=Attr("score").eq(self.db.to_dynamo(result.score)),
-        )
+        self.db.transact_write([
+            RoundsRepository.check_revision(review),
+            {"Update": {
+                "Key": {"PK": self._pk(result.cycle, result.round_number), "SK": self._sk(result.application_id)},
+                "ConditionExpression": "last_modified_at = :version AND score = :score",
+                "UpdateExpression": "SET #status = :status, cutoff = :cutoff, last_modified_at = :now",
+                "ExpressionAttributeNames": {"#status": "status"},
+                "ExpressionAttributeValues": {
+                    ":version": result.last_modified_at, ":score": result.score,
+                    ":status": status.value, ":cutoff": cutoff, ":now": datetime.now(timezone.utc),
+                },
+            }},
+        ])
