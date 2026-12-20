@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import time
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.auth.firebase import (
@@ -13,9 +14,9 @@ from app.auth.firebase import (
     verify_id_token,
 )
 from app.config import Settings, get_settings
-from app.db.models import Admin
-from app.db.repository import AdminsRepository
-from app.dependencies import get_admins_repository
+from app.db.models import Admin, User
+from app.db.repository import AdminsRepository, UsersRepository
+from app.dependencies import get_admins_repository, get_users_repository
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -30,6 +31,7 @@ class FirebaseClaims:
     name: str | None
     picture: str | None
     sign_in_provider: str
+    auth_time: int = 0
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -104,7 +106,38 @@ def get_token_claims(
         name=decoded.get("name"),
         picture=decoded.get("picture"),
         sign_in_provider=provider,
+        auth_time=decoded.get("auth_time", 0),
     )
+
+
+def get_current_user(
+    claims: Annotated[FirebaseClaims, Depends(get_token_claims)],
+    users: Annotated[UsersRepository, Depends(get_users_repository)],
+) -> User:
+    """Require a linked and fully registered student for applicant routes."""
+    profile = users.get_user_by_firebase_uid(claims.uid)
+    user = users.get_user(profile.id) if profile else None
+    if user is None or user.firebase_uid != claims.uid:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="not_listed")
+    if not user.username or not user.mobile_no:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="registration_required")
+    return user
+
+
+def resolve_admin(claims: FirebaseClaims, admins: AdminsRepository) -> Admin | None:
+    """Check the admin session before resolving a UID-keyed or linked profile."""
+    uid = claims.uid
+    # Firebase keeps auth_time across ID token refreshes within a sign-in.
+    if type(claims.auth_time) is not int or not 0 < claims.auth_time <= time():
+        raise _unauthorized("invalid_token")
+    if admins.is_signed_out(uid, claims.auth_time):
+        raise _unauthorized("session_ended")
+    admin = admins.get_admin(uid)
+    if admin is not None and admin.firebase_uid in (None, uid):
+        return admin
+    linked = admins.get_admin_by_firebase_uid(uid)
+    admin = admins.get_admin(linked.id) if linked else None
+    return admin if admin and admin.firebase_uid == uid else None
 
 
 def get_current_admin(
@@ -115,13 +148,24 @@ def get_current_admin(
     Return the preloaded admin for a verified token
 
     Raises:
-        HTTPException: 403 with ``not_listed`` if the admin is not preloaded
-            in the database.
+        HTTPException: 401 for an invalid or signed-out admin session,
+            403 with ``not_listed`` if the admin is not preloaded.
     """
-    admin = admins.get_admin(claims.uid)
+    admin = resolve_admin(claims, admins)
     if admin is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="not_listed",
         )
     return admin
+
+
+def require_god(admin: Annotated[Admin, Depends(get_current_admin)]) -> Admin:
+    if admin.role != "god":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="permission_denied")
+    return admin
+
+
+def read_or_god(request: Request, admin: Annotated[Admin, Depends(get_current_admin)]) -> Admin:
+    """Shared read access. Writes require god unless explicitly enabled on another router."""
+    return admin if request.method == "GET" else require_god(admin)

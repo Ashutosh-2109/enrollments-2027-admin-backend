@@ -46,7 +46,7 @@ class Database:
         except (BotoCoreError, ClientError) as e:
             raise DatabaseError(str(e)) from e
 
-    def get_item(self, pk: str, sk: str) -> Optional[dict]:
+    def get_item(self, pk: str, sk: str, *, consistent_read: bool = False) -> Optional[dict]:
         """Retrieves a single item using its partition and sort key.
 
         Performs a GetItem operation in the configured DynamoDB table
@@ -63,8 +63,8 @@ class Database:
             DatabaseError: If the DynamoDB operation fails.
         """
         try:
-            resp = self.table.get_item(Key={self.PK: pk, self.SK: sk})
-        except ClientError as e:
+            resp = self.table.get_item(Key={self.PK: pk, self.SK: sk}, ConsistentRead=consistent_read)
+        except (BotoCoreError, ClientError) as e:
             raise DatabaseError(str(e)) from e
 
         item = resp.get("Item")
@@ -185,7 +185,7 @@ class Database:
 
         try:
             resp = self.table.query(**kwargs)
-        except ClientError as e:
+        except (BotoCoreError, ClientError) as e:
             raise DatabaseError(str(e)) from e
 
         return self.from_dynamo(resp.get("Items", [])), resp.get("LastEvaluatedKey")
@@ -290,6 +290,7 @@ class Database:
         limit: Optional[int] = None,
         *,
         projection: tuple[str, ...] = (),
+        consistent_read: bool = False,
     ) -> list[dict]:
         """Retrieves items from the DynamoDB table using Scan operation.
 
@@ -304,6 +305,7 @@ class Database:
                 None retrieves all matching items.
 
             projection: Top-level attributes to return. Empty returns all attributes.
+            consistent_read: Read recently committed records when checking references.
 
         Returns:
             list[dict]: A list containing the retrieved DynamoDB items.
@@ -333,6 +335,9 @@ class Database:
             if filter_condition is not None:
                 kwargs["FilterExpression"] = filter_condition
 
+            if consistent_read:
+                kwargs["ConsistentRead"] = True
+
             if projection:
                 names = {f"#field{i}": name for i, name in enumerate(projection)}
                 kwargs["ProjectionExpression"] = ", ".join(names)
@@ -354,7 +359,9 @@ class Database:
             if not start_key:
                 return items
 
-    def batch_get(self, keys: Iterable[tuple[str, str]]) -> list[dict]:
+    def batch_get(
+        self, keys: Iterable[tuple[str, str]], *, consistent_read: bool = False
+    ) -> list[dict]:
         """Retrieve multiple items using their PK and SKs.
 
         Executes DynamoDB BatchGetItem operation in chunks of upto 100 keys per request
@@ -362,6 +369,7 @@ class Database:
         Args:
             keys: An iterable of (partition_key, sort_key) tuples
                 identifying the items to retrieve.
+            consistent_read: Read the latest committed values for each key.
 
         Returns:
             list[dict]: A list containing the retrieved items.
@@ -377,20 +385,42 @@ class Database:
         for i in range(0, len(keys), 100):
             chunk = [{self.PK: pk, self.SK: sk} for pk, sk in keys[i : i + 100]]
 
-            request = {self.table_name: {"Keys": chunk}}
+            request = {self.table_name: {"Keys": chunk, "ConsistentRead": consistent_read}}
 
             for _ in range(5):
                 try:
                     resp = self.resource.batch_get_item(RequestItems=request)
-                except ClientError as e:
+                except (BotoCoreError, ClientError) as e:
                     raise DatabaseError(str(e)) from e
 
                 results.extend(resp.get("Responses", {}).get(self.table_name, []))
                 request = resp.get("UnprocessedKeys") or {}
                 if not request:
                     break
+            else:
+                raise DatabaseError("BatchGetItem left unprocessed keys")
 
         return self.from_dynamo(results)
+
+    def transact_write(self, actions: list[dict]) -> None:
+        """Execute conditional changes together on this table or commit none."""
+        writes = []
+        for action in actions:
+            [(operation, params)] = action.items()
+            writes.append({operation: {**params, "TableName": self.table_name}})
+        try:
+            self.table.meta.client.transact_write_items(TransactItems=self.to_dynamo(writes))
+        except ClientError as exc:
+            code = exc.response["Error"]["Code"]
+            reasons = exc.response.get("CancellationReasons", [])
+            if code == "TransactionConflictException" or (
+                code == "TransactionCanceledException"
+                and any(r.get("Code") in {"ConditionalCheckFailed", "TransactionConflict"} for r in reasons)
+            ):
+                raise ConditionFailedError("Transaction conflict") from exc
+            raise DatabaseError(str(exc)) from exc
+        except BotoCoreError as exc:
+            raise DatabaseError(str(exc)) from exc
 
     def put_item(
         self,
@@ -625,7 +655,10 @@ class Database:
 
         if isinstance(value, str) and value.startswith(Database.DATETIME_PREFIX):
             iso_str = value[len(Database.DATETIME_PREFIX) :]
-            return datetime.fromisoformat(iso_str)
+            try:
+                return datetime.fromisoformat(iso_str)
+            except ValueError:
+                return value
 
         if isinstance(value, dict):
             return {k: Database.from_dynamo(v) for k, v in value.items()}
@@ -666,4 +699,6 @@ class Database:
             code = e.response.get("Error", {}).get("Code")
             if code == "ConditionalCheckFailedException":
                 raise ConditionFailedError("Condition check failed") from e
+            raise DatabaseError(str(e)) from e
+        except BotoCoreError as e:
             raise DatabaseError(str(e)) from e

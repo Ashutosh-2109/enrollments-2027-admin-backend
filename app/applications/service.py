@@ -15,6 +15,7 @@ from app.db.repository import (
     ResultsRepository, RoundsRepository,
 )
 from app.rounds.schemas import RoundResultOut
+from app.rounds.service import visible_result
 
 
 class ApplicationAccessDenied(Exception):
@@ -73,8 +74,10 @@ def create_application(
         last_modified_at=now,
     )
     try:
-        saved = applications.create_application(application)
+        saved = applications.create_application(application, require_user=True)
     except ConditionFailedError as exc:
+        if not applications.has_applications_for_user(user.id):
+            raise ApplicationConflict("profile_changed") from exc
         raise ApplicationConflict("application_already_exists") from exc
     except ValueError as exc:
         # The repository also checks legacy applications with arbitrary IDs.
@@ -142,19 +145,22 @@ def get_dashboard(
         if application.cycle not in rounds_by_cycle:
             rounds_by_cycle[application.cycle] = rounds.get_rounds(application.cycle)
         progress = []
-        published = set(settings.published_round_list) if application.cycle == settings.current_cycle else set()
+        published = {
+            r.number: visible_result(settings, r, application.id, results)
+            for r in rounds_by_cycle[application.cycle]
+        }
         for round_ in rounds_by_cycle[application.cycle]:
             if round_.status is RoundStatus.DRAFT:
                 continue
             attempt = attempts.get_attempt(application.cycle, round_.number, application.id)
-            result = results.get_result(application.cycle, round_.number, application.id) if round_.number in published else None
+            result = published[round_.number]
             state = "locked"
             if result is not None:
-                state = "qualified" if result.status is ResultStatus.QUALIFIED else "disqualified"
+                state = result.status.value
             elif round_.status is RoundStatus.CLOSED:
                 state = "awaiting_result"
             elif application.status is ApplicationStatus.IN_PROGRESS:
-                previous = results.get_result(application.cycle, round_.number - 1, application.id) if round_.number > 1 else None
+                previous = published.get(round_.number - 1)
                 if round_.number == 1 or (previous is not None and previous.status is ResultStatus.QUALIFIED):
                     state = "available"
                     if attempt is not None:

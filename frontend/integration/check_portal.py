@@ -1,4 +1,4 @@
-"""Run from the feature/routes checkout with the Firebase and DynamoDB emulators up."""
+"""Run from the repository root with the Firebase and DynamoDB emulators up."""
 
 import os
 from pathlib import Path
@@ -14,7 +14,7 @@ def main() -> None:
     backend = Path.cwd()
     frontend = Path(__file__).resolve().parents[1]
     if not (backend / "devtools/local_api.py").is_file():
-        raise SystemExit("Run this check from the feature/routes backend directory.")
+        raise SystemExit("Run this check from the backend root containing devtools/local_api.py.")
 
     sys.path[:0] = [str(backend), str(backend / "tests")]
     from devtools.local_api import configure, prepare_auth, seed

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from app.admin.errors import AdminConflict, AdminResourceNotFound
+from app.config import Settings
 from app.db import ConditionFailedError
 from app.db.models import Round, RoundStatus
 from app.db.repository import DomainsRepository, QuestionsRepository, RoundsRepository
@@ -37,29 +38,45 @@ def create_round(cycle: int, number: int, rounds: RoundsRepository) -> Round:
 
 
 def update_round_status(
-    cycle: int, number: int, status: RoundStatus, rounds: RoundsRepository
+    settings: Settings, number: int, status: RoundStatus, rounds: RoundsRepository,
+    *, grade_mcqs: bool = False,
 ) -> Round:
     """Move a round through draft -> active -> closed, or reopen a closed round.
 
-    Only one round per cycle may be active. This is checked before the write,
-    so two admins activating different rounds at the same instant could still
-    both succeed.
+    Check legacy active rounds here. The transaction also reserves the active
+    slot so simultaneous requests for different rounds cannot both succeed.
     """
+    cycle = settings.current_cycle
     round_ = get_round(cycle, number, rounds)
+    if grade_mcqs and (round_.status is not RoundStatus.CLOSED or status is not RoundStatus.CLOSED):
+        raise AdminConflict("round_not_closed")
+    if round_.grading_in_progress and status is not RoundStatus.CLOSED:
+        raise AdminConflict("grading_in_progress")
     if round_.status is status:
+        if grade_mcqs or round_.grading_in_progress:
+            if number in settings.published_round_list:
+                raise AdminConflict("round_published")
+            if round_.cutoff_in_progress:
+                raise AdminConflict("cutoff_in_progress")
+            return rounds.save_review(round_, settings.published_rounds, grading=True)
         return round_
     if status not in _ALLOWED_TRANSITIONS[round_.status]:
         raise AdminConflict("invalid_status_transition")
+    if number in settings.published_round_list:
+        raise AdminConflict("round_published")
+    if round_.cutoff_in_progress:
+        raise AdminConflict(f"Finish or retry the {round_.cutoff_in_progress} cutoff first.")
     if status is RoundStatus.ACTIVE and any(
         other.status is RoundStatus.ACTIVE for other in rounds.get_rounds(cycle)
     ):
         raise AdminConflict("another_round_active")
 
-    round_.status = status
     try:
-        return rounds.update_round(round_)
+        return rounds.save_review(
+            round_, settings.published_rounds, status=status, grading=status is RoundStatus.CLOSED,
+        )
     except ConditionFailedError as exc:
-        raise AdminResourceNotFound("round_not_found") from exc
+        raise AdminConflict("round_changed") from exc
 
 
 def delete_round(

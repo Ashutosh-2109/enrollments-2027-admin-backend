@@ -9,6 +9,7 @@ from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
 from ..models import Admin
+from ..models.admin import AdminRole
 from .users_repository import UsersRepository
 
 
@@ -44,6 +45,21 @@ class AdminsRepository:
         """Build the DynamoDB partition key for an admin ID."""
         return f"{self.PK_PREFIX}{admin_id}"
 
+    @staticmethod
+    def _logout_key(uid: str, auth_time: int) -> tuple[str, str]:
+        """Scope sign-out to one Firebase identity and sign-in time."""
+        return f"ADMIN_SESSION#{uid}", f"LOGOUT#{auth_time}"
+
+    def sign_out(self, uid: str, auth_time: int) -> None:
+        """Keep the marker across token refreshes without storing credentials."""
+        pk, sk = self._logout_key(uid, auth_time)
+        self.db.put_item({self.db.PK: pk, self.db.SK: sk})
+
+    def is_signed_out(self, uid: str, auth_time: int) -> bool:
+        """Read the marker consistently so logout takes effect immediately."""
+        pk, sk = self._logout_key(uid, auth_time)
+        return bool(self.db.query(pk, sk_eq=sk, consistent_read=True))
+
     def profile_counts(self) -> dict[str, int]:
         """Count all student and admin profiles, including preloaded accounts.
 
@@ -78,6 +94,7 @@ class AdminsRepository:
             self.db.SK: self.PROFILE_SK,
             "name": admin.name,
             "email": str(admin.email),
+            "role": admin.role,
             "firebase_uid": admin.firebase_uid,
             "created_at": admin.created_at,
             "last_modified_at": admin.last_modified_at,
@@ -109,6 +126,7 @@ class AdminsRepository:
             id=pk.removeprefix(self.PK_PREFIX),
             name=item["name"],
             email=item["email"],
+            role="god" if item.get("role") == "god" else "admin",
             firebase_uid=item.get("firebase_uid"),
             created_at=item["created_at"],
             last_modified_at=item["last_modified_at"],
@@ -150,8 +168,39 @@ class AdminsRepository:
             DatabaseError: If the DynamoDB ``GetItem`` operation fails.
             ValueError: If the stored item has an invalid format.
         """
-        item = self.db.get_item(self._pk(admin_id), self.PROFILE_SK)
+        # Resolve current privileges on every request, even for a linked Firebase UID.
+        item = self.db.get_item(self._pk(admin_id), self.PROFILE_SK, consistent_read=True)
         return self._from_item(item) if item is not None else None
+
+    def list_admins(self) -> list[Admin]:
+        rows = self.db.scan(
+            filter_condition=Attr(self.db.PK).begins_with(self.PK_PREFIX)
+            & Attr(self.db.SK).eq(self.PROFILE_SK),
+            consistent_read=True,
+        )
+        return sorted(map(self._from_item, rows), key=lambda admin: (admin.name.casefold(), admin.id))
+
+    def change_role(self, actor: Admin, target: Admin, role: AdminRole) -> Admin:
+        """Recheck the acting god and target revision together to prevent mutual demotions."""
+        now = datetime.now(timezone.utc)
+        self.db.transact_write([
+            {"ConditionCheck": {
+                "Key": {"PK": self._pk(actor.id), "SK": self.PROFILE_SK},
+                "ConditionExpression": "#role = :god",
+                "ExpressionAttributeNames": {"#role": "role"},
+                "ExpressionAttributeValues": {":god": "god"},
+            }},
+            {"Update": {
+                "Key": {"PK": self._pk(target.id), "SK": self.PROFILE_SK},
+                "ConditionExpression": "last_modified_at = :revision",
+                "UpdateExpression": "SET #role = :new, last_modified_at = :now, role_changed_by = :actor",
+                "ExpressionAttributeNames": {"#role": "role"},
+                "ExpressionAttributeValues": {
+                    ":revision": target.last_modified_at, ":new": role, ":now": now, ":actor": actor.id,
+                },
+            }},
+        ])
+        return target.model_copy(update={"role": role, "last_modified_at": now})
 
     def get_admin_by_firebase_uid(self, firebase_uid: str) -> Admin | None:
         """Retrieve an admin profile by its Firebase authentication UID via ``GSI6``.

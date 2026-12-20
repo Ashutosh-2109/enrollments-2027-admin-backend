@@ -71,6 +71,9 @@ def create_subdomain(
 ) -> Subdomain:
     if domains.get_domain(domain_code) is None:
         raise AdminResourceNotFound("domain_not_found")
+    # Questions, scores and cutoffs use the child code without the parent.
+    if any(sub.code == code for sub in domains.get_subdomains()):
+        raise AdminConflict("subdomain_already_exists")
     now = datetime.now(timezone.utc)
     subdomain = Subdomain(
         domain_code=domain_code,
@@ -111,6 +114,8 @@ def update_subdomain(
 
 def delete_subdomain(domain_code: str, code: str, domains: DomainsRepository) -> None:
     get_subdomain(domain_code, code, domains)
+    if domains.subdomain_in_use(domain_code, code):
+        raise AdminConflict("subdomain_in_use")
     try:
         domains.delete_subdomain(domain_code, code)
     except ConditionFailedError as exc:

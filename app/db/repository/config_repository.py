@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
+from pydantic import ValidationError
 
-from ..db import Database
+from ..db import ConditionFailedError, Database, DatabaseError
 from ..models.app_flags import AppFlags
 
 
@@ -18,7 +19,7 @@ class ConfigRepository:
         - ``PK``: ``APP_FLAGS``
         - ``SK``: ``SELF``
 
-    The row is assumed to always exist.
+    The first administrator update can initialize a missing row.
     """
 
     PK = "APP_FLAGS"
@@ -53,6 +54,13 @@ class ConfigRepository:
             "last_modified_at": flags.last_modified_at,
         }
 
+    def _from_item(self, item: dict[str, Any]) -> AppFlags:
+        # Table keys and other storage metadata should never reach the API.
+        try:
+            return AppFlags.model_validate({k: item[k] for k in AppFlags.model_fields if k in item})
+        except ValidationError as exc:
+            raise DatabaseError("Invalid APP_FLAGS row") from exc
+
     def get_app_flags(self) -> AppFlags | None:
         """Retrieve the singleton application flags row.
 
@@ -60,10 +68,63 @@ class ConfigRepository:
             AppFlags | None: The parsed flags row, or None when the row is
             absent (callers fall back to ``.env`` defaults).
         """
-        item = self.db.get_item(self.PK, self.SK)
-        if item is None:
-            return None
-        return AppFlags.model_validate(item)
+        # A subsequent request may land on any worker immediately after a PUT.
+        rows = self.db.query(self.PK, sk_eq=self.SK, consistent_read=True)
+        return self._from_item(rows[0]) if rows else None
+
+    @classmethod
+    def check_publication(cls, cycle: int, published_rounds: str) -> dict:
+        """Abort a review write if another request published or switched cycles."""
+        return {"ConditionCheck": {
+            "Key": {"PK": cls.PK, "SK": cls.SK},
+            "ConditionExpression": (
+                "attribute_not_exists(PK) OR current_cycle = :cycle AND published_rounds = :published"
+            ),
+            "ExpressionAttributeValues": {":cycle": cycle, ":published": published_rounds},
+        }}
+
+    def save_checked_flags(
+        self, current: AppFlags | None, defaults: dict, changes: dict, checks: list[dict]
+    ) -> AppFlags:
+        """Commit the validated flags and the round revision checks atomically."""
+        now = datetime.now(timezone.utc)
+        updates = {**changes, "last_modified_at": now}
+        if current is None:
+            saved = AppFlags.model_validate({**defaults, **updates, "created_at": now})
+            write = {"Put": {
+                "Item": self._to_item(saved), "ConditionExpression": "attribute_not_exists(PK)",
+            }}
+        else:
+            saved = current.model_copy(update=updates)
+            # Changes are validated flag names. Preserve unrelated storage metadata.
+            write = {"Update": {
+                "Key": {"PK": self.PK, "SK": self.SK},
+                "ConditionExpression": "last_modified_at = :previous",
+                "UpdateExpression": "SET " + ", ".join(f"{name} = :{name}" for name in updates),
+                "ExpressionAttributeValues": {
+                    ":previous": current.last_modified_at,
+                    **{f":{name}": value for name, value in updates.items()},
+                },
+            }}
+        self.db.transact_write([write, *checks])
+        return saved
+
+    def patch_app_flags(self, changes: dict[str, Any], defaults: dict[str, Any]) -> AppFlags:
+        """Update only the supplied fields. Never replace a concurrent writer's changes."""
+        now = datetime.now(timezone.utc)
+        updates = {**changes, "last_modified_at": now}
+        try:
+            item = self.db.update_item(self.PK, self.SK, updates)
+        except ConditionFailedError:
+            initial = AppFlags.model_validate({**defaults, **updates, "created_at": now})
+            try:
+                self.db.put_item(self._to_item(initial), overwrite=False)
+                return initial
+            except ConditionFailedError:
+                # A second admin initialized the row first. Merge into that row.
+                updates["last_modified_at"] = datetime.now(timezone.utc)
+                item = self.db.update_item(self.PK, self.SK, updates)
+        return self._from_item(item)
 
     def update_app_flags(self, flags: AppFlags) -> AppFlags:
         """Replace the singleton application flags row.

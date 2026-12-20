@@ -14,6 +14,7 @@ from app.db.models import (
     ResultStatus,
     Round,
     RoundAttempt,
+    RoundResult,
     RoundStatus,
     User,
 )
@@ -55,11 +56,37 @@ class InvalidSubmission(Exception):
     """Raised when a submitted answer fails question-type validation."""
 
 
+def visible_result(
+    settings: Settings,
+    round_: Round | None,
+    application_id: str,
+    results: ResultsRepository,
+    *,
+    require_record: bool = False,
+) -> RoundResult | None:
+    """Apply the same visibility rules to results, dashboard and eligibility."""
+    if (
+        round_ is None
+        or round_.cycle != settings.current_cycle
+        or round_.status is not RoundStatus.CLOSED
+        or round_.number not in settings.published_round_list
+    ):
+        return None
+    result = results.get_result(round_.cycle, round_.number, application_id)
+    if result is None:
+        if require_record:
+            raise RoundResourceNotFound("result_not_found")
+        return None
+    if result.status not in (ResultStatus.QUALIFIED, ResultStatus.DISQUALIFIED):
+        return None
+    return result
+
+
 def _validate_application_and_round(
     user: User,
     application_id: str,
     round_id: int,
-    cycle: int,
+    settings: Settings,
     applications: ApplicationsRepository,
     rounds: RoundsRepository,
     results: ResultsRepository,
@@ -69,6 +96,7 @@ def _validate_application_and_round(
     require_prev_qualification: bool = True,
 ) -> tuple[Application, Round]:
     """Verify application ownership, round existence/state, and prior-round qualification."""
+    cycle = settings.current_cycle
     application = applications.get_application(user.id, cycle, application_id)
     if application is None:
         raise RoundResourceNotFound("application_not_found")
@@ -84,7 +112,8 @@ def _validate_application_and_round(
         raise RoundAccessDenied("round_not_active")
 
     if require_prev_qualification and round_id > 1:
-        prev_result = results.get_result(cycle, round_id - 1, application_id)
+        previous = rounds.get_round(cycle, round_id - 1)
+        prev_result = visible_result(settings, previous, application_id, results)
         if prev_result is None or prev_result.status is not ResultStatus.QUALIFIED:
             raise RoundAccessDenied("previous_round_not_qualified")
 
@@ -129,14 +158,14 @@ def _validate_submission_window_and_question(
     questions: QuestionsRepository,
     attempts: AttemptsRepository,
     results: ResultsRepository,
-) -> Question:
+) -> tuple[RoundAttempt | None, Round]:
     """Validate eligibility, attempt assignment, timer deadline, and answer format."""
     cycle = settings.current_cycle
-    application, _ = _validate_application_and_round(
+    application, active_round = _validate_application_and_round(
         user,
         application_id,
         round_id,
-        cycle,
+        settings,
         applications,
         rounds,
         results,
@@ -165,12 +194,16 @@ def _validate_submission_window_and_question(
             raise RoundAccessDenied("attempt_expired")
 
     if question.type is QuestionType.MCQ:
+        if attempt is None:
+            raise RoundAccessDenied("attempt_not_started")
+        if payload.question_id not in attempt.question_ids:
+            raise RoundAccessDenied("question_not_in_attempt")
         if question.options is None or payload.response not in question.options:
             raise InvalidSubmission("invalid_mcq_option")
     elif not payload.response.strip():
         raise InvalidSubmission("empty_response")
 
-    return question
+    return attempt, active_round
 
 
 def _select_questions(
@@ -212,18 +245,18 @@ def start_attempt(
     Question composition is driven by the per (cycle, round, subdomain)
     ``RoundQuestionConfig``: ``mcq_count`` MCQ and ``subjective_count``
     subjective questions are drawn from the subdomain pool. When no config
-    exists, defaults to 10 MCQ and 0 subjective questions, preserving the
-    legacy round-1 behavior.
+    exists, default to up to 10 MCQs. For a written-only pool with no
+    config, serve up to 10 questions in round 1 and the full pool later.
 
     For round 1, enforces a single attempt using an atomic conditional write.
     For round 2+, allows repeat calls to fetch the round questions.
     """
     cycle = settings.current_cycle
-    application, _ = _validate_application_and_round(
+    application, active_round = _validate_application_and_round(
         user,
         application_id,
         round_id,
-        cycle,
+        settings,
         applications,
         rounds,
         results,
@@ -239,15 +272,20 @@ def start_attempt(
     mcq_count = config.mcq_count if config else R1_QUESTION_COUNT
     subjective_count = config.subjective_count if config else 0
 
-    _lock_withdrawal(user, application_id, cycle, applications)
-
-    if round_id == 1:
-        if attempts.get_attempt(cycle, round_id, application_id) is not None:
-            raise RoundConflict("attempt_already_started")
-
+    attempt = attempts.get_attempt(cycle, round_id, application_id)
+    if round_id == 1 and attempt is not None:
+        raise RoundConflict("attempt_already_started")
+    if attempt is None:
         chosen = _select_questions(pool, mcq_count, subjective_count)
+        # A written-only pool can be created directly in the admin portal.
+        # Respect an explicit composition even when the pool cannot satisfy it.
+        if not chosen and config is None:
+            chosen = _select_questions(pool, 0, R1_QUESTION_COUNT) if round_id == 1 else pool
+        if not chosen:
+            raise RoundResourceNotFound("no_questions_available")
+        _lock_withdrawal(user, application_id, cycle, applications)
         now = datetime.now(timezone.utc)
-        attempt = RoundAttempt(
+        candidate = RoundAttempt(
             cycle=cycle,
             round_number=round_id,
             application_id=application_id,
@@ -258,35 +296,22 @@ def start_attempt(
             last_modified_at=now,
         )
         try:
-            attempts.create_attempt(attempt)
+            attempt = attempts.create_attempt(candidate, active_round=active_round)
         except ConditionFailedError as exc:
-            raise RoundConflict("attempt_already_started") from exc
-    else:
-        attempt = attempts.get_attempt(cycle, round_id, application_id)
-        if attempt is None:
-            now = datetime.now(timezone.utc)
-            chosen_for_creation = _select_questions(pool, mcq_count, subjective_count)
-            candidate = RoundAttempt(
-                cycle=cycle,
-                round_number=round_id,
-                application_id=application_id,
-                question_ids=[q.id for q in chosen_for_creation],
-                started_at=now,
-                expires_at=_compute_expires_at(now, chosen_for_creation),
-                created_at=now,
-                last_modified_at=now,
-            )
-            try:
-                attempt = attempts.create_attempt(candidate)
-            except ConditionFailedError:
-                attempt = attempts.get_attempt(cycle, round_id, application_id)
-                if attempt is None:
-                    raise
+            if rounds.get_round(cycle, round_id) != active_round:
+                raise RoundConflict("round_changed") from exc
+            if round_id == 1:
+                raise RoundConflict("attempt_already_started") from exc
+            attempt = attempts.get_attempt(cycle, round_id, application_id)
+            if attempt is None:
+                raise
 
-        pool_by_id = {q.id: q for q in pool}
-        chosen = [pool_by_id[qid] for qid in attempt.question_ids if qid in pool_by_id]
-        if not chosen:
-            chosen = pool
+    pool_by_id = {q.id: q for q in pool}
+    chosen = [pool_by_id[qid] for qid in attempt.question_ids if qid in pool_by_id]
+    if round_id > 1 and not attempt.question_ids:  # Legacy project attempts
+        chosen = pool
+    if not chosen:
+        raise RoundResourceNotFound("no_questions_available")
 
     return AttemptResponse(
         questions={q.id: QuestionOut.model_validate(q) for q in chosen},
@@ -309,7 +334,7 @@ def submit_response(
     results: ResultsRepository,
 ) -> ResponseOut:
     """Persist a single new response for a question within an active round."""
-    _validate_submission_window_and_question(
+    attempt, active_round = _validate_submission_window_and_question(
         user,
         application_id,
         round_id,
@@ -334,8 +359,15 @@ def submit_response(
     )
     _lock_withdrawal(user, application_id, settings.current_cycle, applications)
     try:
-        created = responses.create_response(record)
+        created = responses.create_response(
+            record, attempt_started_at=attempt.started_at if round_id == 1 and attempt else None,
+            active_round=active_round,
+        )
     except ConditionFailedError as exc:
+        if rounds.get_round(settings.current_cycle, round_id) != active_round:
+            raise RoundConflict("round_changed") from exc
+        if round_id == 1 and attempts.get_attempt(settings.current_cycle, round_id, application_id) != attempt:
+            raise RoundConflict("attempt_changed") from exc
         raise RoundConflict("already_answered") from exc
 
     return ResponseOut.model_validate(created)
@@ -358,7 +390,7 @@ def update_response(
     if round_id != 2:
         raise RoundAccessDenied("edit_only_allowed_in_round_2")
 
-    _validate_submission_window_and_question(
+    _, active_round = _validate_submission_window_and_question(
         user,
         application_id,
         round_id,
@@ -378,8 +410,11 @@ def update_response(
             application_id,
             payload.question_id,
             payload.response,
+            active_round=active_round,
         )
     except ConditionFailedError as exc:
+        if rounds.get_round(settings.current_cycle, round_id) != active_round:
+            raise RoundConflict("round_changed") from exc
         raise RoundResourceNotFound("response_not_found") from exc
 
     return ResponseOut.model_validate(updated)
@@ -395,12 +430,11 @@ def get_round_result(
     results: ResultsRepository,
 ) -> ResultResponse:
     """Retrieve an applicant's round result only if that round's results are published."""
-    cycle = settings.current_cycle
-    _validate_application_and_round(
+    _, round_ = _validate_application_and_round(
         user,
         application_id,
         round_id,
-        cycle,
+        settings,
         applications,
         rounds,
         results,
@@ -409,12 +443,9 @@ def get_round_result(
         require_prev_qualification=False,
     )
 
-    if round_id not in settings.published_round_list:
-        return ResultResponse(published=False, result=None)
-
-    result = results.get_result(cycle, round_id, application_id)
+    result = visible_result(settings, round_, application_id, results, require_record=True)
     if result is None:
-        raise RoundResourceNotFound("result_not_found")
+        return ResultResponse(published=False, result=None)
 
     return ResultResponse(
         published=True,

@@ -11,10 +11,10 @@ from app.auth.dependencies import get_current_user
 from app.config import Settings, get_settings
 from app.db import ConditionFailedError, DatabaseError
 from app.db.models import Application, ApplicationStatus, Domain, Question, QuestionType, Response, ResultStatus, Round, RoundAttempt, RoundResult, RoundStatus, Subdomain, User
-from app.db.repository import ApplicationsRepository, AttemptsRepository, DomainsRepository, QuestionsRepository, ResponsesRepository, ResultsRepository, RoundsRepository
+from app.db.repository import ApplicationsRepository, AttemptsRepository, DomainsRepository, QuestionsRepository, ResponsesRepository, ResultsRepository, RoundsRepository, UsersRepository
 from app.dependencies import get_database
 from app.main import create_app
-from test_round_endpoints import InMemoryTestDatabase
+from test_repositories import MemoryDatabase
 
 
 NOW = datetime.now(timezone.utc)
@@ -35,7 +35,7 @@ def _matches_write_condition(item, condition):
     raise NotImplementedError(expression["operator"])
 
 
-class ApplicationTestDatabase(InMemoryTestDatabase):
+class ApplicationTestDatabase(MemoryDatabase):
     """Add actual condition evaluation for the withdrawal/attempt race tests."""
 
     def update_item(self, pk, sk, updates, must_exist=True, condition=None):
@@ -65,6 +65,7 @@ class ApplicationEndpointsTests(unittest.TestCase):
         self.app.dependency_overrides[get_current_user] = lambda: self.user
         self.client = TestClient(self.app)
         self.apps = ApplicationsRepository(self.db)
+        UsersRepository(self.db).create_user(self.user)
         domains = DomainsRepository(self.db)
         domains.create_domain(Domain(code="TECH", name="Tech", created_at=NOW, last_modified_at=NOW))
         domains.create_subdomain(Subdomain(domain_code="TECH", code="WEB", name="Web",
@@ -82,7 +83,16 @@ class ApplicationEndpointsTests(unittest.TestCase):
         saved = self.apps.get_application("u1", 2027, response.json()["id"])
         self.assertEqual(saved.user_id, "u1")
         self.assertEqual(response.json()["status"], "in_progress")
+        self.assertTrue(self.db.items[("USER#u1", "PROFILE")]["application_revision"])
         self.assertEqual(self.client.post("/application", json={"domain": "TECH", "subdomain": "WEB"}).status_code, 409)
+
+    def test_profile_deleted_during_submission(self):
+        self.db.delete_item("USER#u1", "PROFILE")
+        response = self.client.post("/application", json={"domain": "TECH", "subdomain": "WEB"})
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["detail"], "profile_changed")
+        self.assertFalse(self.apps.has_applications_for_user("u1"))
+        self.assertIsNone(self.db.get_item("USER#u1", "PROFILE"))
 
     def test_selection_flags_and_catalog(self):
         payload = {"domain": "TECH", "subdomain": "WEB"}
@@ -126,10 +136,37 @@ class ApplicationEndpointsTests(unittest.TestCase):
         self.assertEqual(len(entries), 1)
         self.assertEqual([r["number"] for r in entries[0]["rounds"]], [1, 2])
         self.assertIsNone(entries[0]["rounds"][0]["result"])
+        self.assertEqual(entries[0]["rounds"][1]["state"], "locked")
         self.settings.published_rounds = "1"
-        first = self.client.get("/dashboard").json()["applications"][0]["rounds"][0]
+        first, second = self.client.get("/dashboard").json()["applications"][0]["rounds"]
         self.assertEqual(first["state"], "qualified")
         self.assertEqual(first["result"]["score"], 9)
+        self.assertEqual(second["state"], "available")
+
+    def test_dashboard_hides_pending_nonclosed_and_historical_scores(self):
+        self.settings.published_rounds = "1,2"
+        apps = [self.seed_application(), self.seed_application("old", cycle=2026)]
+        for application in apps:
+            for number, status in ((1, RoundStatus.CLOSED), (2, RoundStatus.ACTIVE)):
+                RoundsRepository(self.db).create_round(Round(
+                    cycle=application.cycle, number=number, status=status,
+                    created_at=NOW, last_modified_at=NOW,
+                ))
+                decision = ResultStatus.QUALIFIED
+                if application.cycle == 2027 and number == 1:
+                    decision = ResultStatus.PENDING
+                ResultsRepository(self.db).create_result(RoundResult(
+                    cycle=application.cycle, round_number=number, application_id=application.id,
+                    score=9, status=decision, created_at=NOW, last_modified_at=NOW,
+                ), "u1")
+        entries = self.client.get("/dashboard").json()["applications"]
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            first, second = entry["rounds"]
+            self.assertIsNone(first["result"])
+            self.assertEqual(first["state"], "awaiting_result")
+            self.assertIsNone(second["result"])
+            self.assertEqual(second["state"], "locked")
 
     def test_authentication_required(self):
         self.app.dependency_overrides.pop(get_current_user)
@@ -290,6 +327,7 @@ class ApplicationEndpointsTests(unittest.TestCase):
         self.seed_round_question()
         response = self.client.post("/applications/app-1/rounds/1/attempt")
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(list(response.json()["questions"]), ["q1"])
         self.assertTrue(self.db.items[("USER#u1", "CYCLE#2027#APPL#app-1")]["withdrawal_locked"])
         self.assertEqual(self.client.delete("/application/app-1").status_code, 409)
 

@@ -348,6 +348,20 @@ class DomainsRepository:
         )
         return subdomain
 
+    def subdomain_in_use(self, domain_code: str, code: str) -> bool:
+        """The catalog is global. Check applications and question pools across cycles."""
+        pk, sk = self.db.PK, self.db.SK
+        child = self._subdomain_sk(domain_code, code)
+        references = self.db.scan(
+            filter_condition=(
+                (Attr(pk).begins_with("USER#") & Attr("domain").eq(self._domain_pk(domain_code))
+                 & Attr("subdomain").eq(child))
+                | (Attr(pk).begins_with("CYCLE#") & Attr(sk).begins_with("QUESTION#"))
+            ),
+            projection=(pk,), consistent_read=True,
+        )
+        return any(row[pk].startswith("USER#") or row[pk].endswith("#" + child) for row in references)
+
     def delete_subdomain(self, domain_code: str, code: str) -> None:
         """Delete a single subdomain record."""
         self.db.delete_item(

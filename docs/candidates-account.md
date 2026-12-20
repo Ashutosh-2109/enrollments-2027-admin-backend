@@ -1,0 +1,48 @@
+# Candidates and Account API
+
+Send a Firebase ID token in the `Authorization: Bearer <token>` header. All data routes require a listed admin. The server selects the current enrollment cycle.
+
+## Access
+
+Both roles can read portal data, manage questions under the existing round rules and view their own account. The `admin` role can also record the first score in Evaluation. The `god` role is required for every other portal data change, including student management, application decisions, quiz resets, score corrections, bulk grading, cutoffs, publishing, flags and recruitment setup. Both can log out. A denied action returns `403 permission_denied` and leaves the session active.
+
+The first super admin must be assigned in the database. Set the string attribute `role` to `god` on the trusted, preloaded admin item with `PK=ADMIN#<admin_id>` and `SK=PROFILE`. Missing or unrecognized roles resolve to `admin`. The server reloads the profile for each request.
+
+Only a super admin may list profiles with `GET /admin/admins` and change another admin's role with `PUT /admin/admins/{admin_id}/role`. Send `role` (`admin` or `god`) and the target's `last_modified_at` from the list. Self-changes and stale edits return 409. The transaction checks the acting super admin and the target revision together, then records the new role, timestamp and `role_changed_by`.
+
+## Candidates
+
+| Screen or action | Request | Behavior |
+| --- | --- | --- |
+| Candidate directory | `GET /admin/candidates` | One row per student with matching applications. Grouping happens before pagination. |
+| Candidate profile | `GET /admin/candidates/{user_id}` | Returns the profile and all applications for this cycle. A preloaded student may have an empty list. |
+| All student profiles | `GET /admin/users` | Includes preloaded students across cycles. Supports exact `reg_no` and `email` filters. |
+| Manage a student | `POST /admin/user` and `GET`, `PUT`, or `DELETE /admin/user/{id}` | Create with `name`, `reg_no`, `email`, and `mobile_no`. A student who has applied in any cycle cannot be deleted. |
+| Application list | `GET /admin/applications` | One row per application. |
+| Application detail | `GET /admin/applications/{application_id}` | Profile, domain, attempts, and round results. |
+| Final decision | `PUT /admin/applications/{application_id}` | Send `status` and the last seen `expected_status` to detect concurrent decisions. |
+
+Lists accept `q`, `page` (starting at 1), and `page_size` (default 25, maximum 100). Candidate and application lists also accept `domain`, `subdomain`, and `status` (`in_progress`, `accepted`, or `rejected`). A candidate row contains `cycle`, `user_id`, `user`, and only the matching `applications`. The profile can be null for a legacy application with no remaining user record.
+
+## Response evaluation
+
+1. Load `GET /admin/applications/responses/round/{round_id}?scored=false` for submitted applications awaiting a score. Optional filters include `subdomain`, `user_id`, and `q`. Omit `scored` for all submissions. A score of zero counts as scored.
+2. Open `GET /admin/applications/{application_id}/responses/round/{round_id}`. Use the returned `id` and `user_id` together. Check `attempt`, `responses`, `result`, `round_status`, `published`, and `can_score`. An empty response list means no submitted answers. A removed question appears as `question: null`.
+3. When `can_score` is true, admins use `POST /admin/applications/{application_id}/responses/round/{round_id}/score`. This requires a submission in a closed, unpublished round and inserts a result only if one does not already exist. Concurrent saves cannot overwrite another score. Send `{"user_id":"u1","written_score":3.5}` for mixed attempts. The server adds earned MCQ marks once. For written-only work, use `{"user_id":"u1","score":8.5}`. MCQ-only totals must match the computed mark. Refresh the queue after saving.
+4. Super admins may record or change a score with `POST /admin/results/round/{round_id}/application/{application_id}` and apply cutoffs in Results. Qualification is separate from the final application decision. A duplicate application ID with different owners returns `409 ambiguous_application_id` on review or scoring.
+
+For a confirmed retake, `DELETE /admin/applications/{application_id}/responses/round/1` clears the attempt, assigned questions and answers only during active, unpublished Round 1 with no recorded score.
+
+## Automatic MCQ scoring
+
+Each distinct assigned MCQ earns 1 for the exact correct option key and 0 for a wrong or missing response. The review includes `mcq_grade` with earned marks, possible marks and the number of written questions. Attempts with missing questions or no known assignment need manual review.
+
+Closing the round scores MCQ-only attempts. The results stay pending until a cutoff is applied. When `grading_in_progress` is true, changes to scores, cutoffs, publication and reopening are blocked. To retry or process an older closed round, send `{"status":"closed","grade_mcqs":true}` to `PUT /admin/round/{round_id}`. The whole round is checked against the current answer keys. A recalculation keeps written marks, manual totals and unchanged decisions. Changed totals need a fresh cutoff.
+
+## Account
+
+Use `POST /admin/login` after Google sign-in and `GET /admin/me` on session restore. Render the profile only when `status` is `registered` and `user` is present. Login can return `not_listed` with HTTP 200. Protected routes return 403 for unlisted users.
+
+On logout, cancel pending requests, send `POST /admin/logout` with the current token and no body, then clear the local Firebase session and cached candidate data even if the request fails. A successful response is 204. Subsequent admin requests from that sign-in receive `401 session_ended`. If the call fails, server-side logout is unconfirmed.
+
+The API stores a logout marker keyed by the verified UID and [Firebase sign-in time](https://firebase.google.com/docs/reference/admin/node/firebase-admin.auth.decodedidtoken#decodedidtokenauthtime). The marker survives token refresh and contains no bearer token. Two sign-ins for the same UID in the same second share a marker. Other sign-ins and student access remain independent.

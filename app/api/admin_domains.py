@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, status
+from pydantic import AfterValidator
 
 from app.admin import domains as service
 from app.admin.errors import http_errors
@@ -14,7 +15,7 @@ from app.admin.schemas import (
     SubdomainOut,
     SubdomainWrite,
 )
-from app.auth.dependencies import get_current_admin
+from app.auth.dependencies import read_or_god
 from app.db.models import Domain, Subdomain
 from app.db.repository import DomainsRepository
 from app.dependencies import get_domains_repository
@@ -22,10 +23,17 @@ from app.dependencies import get_domains_repository
 router = APIRouter(
     prefix="/admin",
     tags=["admin-domains"],
-    dependencies=[Depends(get_current_admin)],
+    dependencies=[Depends(read_or_god)],
 )
 
-CatalogCode = Annotated[str, Path(min_length=1, pattern=r"^[^#/]+$")]
+
+def validate_catalog_path(code: str) -> str:
+    if code != code.strip() or code in {".", ".."}:
+        raise ValueError("Use a valid catalog code without leading or trailing spaces.")
+    return code
+
+
+CatalogCode = Annotated[str, Path(min_length=1, pattern=r"^[^#/]+$"), AfterValidator(validate_catalog_path)]
 
 
 @router.get("/domains", response_model=list[DomainDetailOut], summary="List domains")
