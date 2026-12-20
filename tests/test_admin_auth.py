@@ -2,6 +2,7 @@
 
 import re
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -16,6 +17,8 @@ from app.auth.firebase import (
 )
 from app.config import Settings, get_settings
 from app.db import DatabaseError
+from app.db.db import ConditionFailedError
+from devtools.migrate_admin import migrate
 from app.db.models import Admin, User
 from app.db.repository import AdminsRepository, UsersRepository
 from app.dependencies import get_database
@@ -89,14 +92,69 @@ class AdminAuthTests(unittest.TestCase):
         response = self.client.get("/admin/rounds", headers=HEADERS)
         self.assertEqual(response.status_code, 200, response.text)
 
+    def _legacy_account(self):
+        settings = self.app.dependency_overrides[get_settings]()
+        config = patch("devtools.migrate_admin.get_settings", return_value=settings)
+        config.start()
+        self.addCleanup(config.stop)
+        return SimpleNamespace(
+            uid=CLAIMS["uid"], email=CLAIMS["email"], disabled=False, email_verified=True,
+            provider_data=[SimpleNamespace(provider_id="google.com")],
+        )
+
+    def test_migrate_legacy_role_and_profile(self):
+        account = self._legacy_account()
+        for sk, attrs in (("ROLE", {}), ("PROFILE", {"role": "god", "firebase_uid": account.uid})):
+            with self.subTest(sk=sk), local_database() as db:
+                self.db = db
+                source = {"PK": "ADMIN#001", "SK": sk, "name": "Legacy", "email": account.email,
+                          "GSI6PK": "obsolete", **attrs}
+                db.put_item(source)
+                migrate(db, "001", sk, account)
+                self.assertEqual(db.get_item("ADMIN#001", sk), source)
+                self.assertIsNone(db.get_item("ADMIN#" + account.uid, "PROFILE"))
+                admin = migrate(db, "001", sk, account, apply=True)
+                self.assertEqual(admin.role, attrs.get("role", "admin"))
+                self.assertIsNone(db.get_item("ADMIN#001", sk))
+                self.assertNotIn("GSI6PK", db.get_item("ADMIN#" + account.uid, "PROFILE"))
+                self._assert_registered(admin)
+                db.put_item(source)
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    migrate(db, "001", sk, account, apply=True)
+                self.assertEqual(db.get_item("ADMIN#001", sk), source)
+
+    def test_migration_rejects_identity_mismatch_and_concurrent_role_change(self):
+        account = self._legacy_account()
+        with local_database() as db:
+            source = {"PK": "ADMIN#001", "SK": "PROFILE", "name": "Legacy",
+                      "email": account.email, "role": "god", "firebase_uid": "other"}
+            db.put_item(source)
+            with self.assertRaisesRegex(ValueError, "different Firebase UID"):
+                migrate(db, "001", "PROFILE", account, apply=True)
+            source["firebase_uid"] = account.uid
+            db.put_item(source)
+            write = db.transact_write
+
+            def demote(actions):
+                db.put_item({**source, "role": "admin"})
+                write(actions)
+
+            with patch.object(db, "transact_write", side_effect=demote):
+                with self.assertRaises(ConditionFailedError):
+                    migrate(db, "001", "PROFILE", account, apply=True)
+            self.assertEqual(db.get_item("ADMIN#001", "PROFILE")["role"], "admin")
+            self.assertIsNone(db.get_item("ADMIN#" + account.uid, "PROFILE"))
+
     def test_uid_keyed_admin_can_login_and_use_admin_routes(self):
         self._assert_registered(self._create_admin(CLAIMS["uid"]))
 
-    def test_linked_admin_can_login_and_use_admin_routes(self):
-        self._assert_registered(self._create_admin("staff-1", firebase_uid=CLAIMS["uid"]))
+    def test_uid_profile_without_redundant_uid_is_supported(self):
+        admin = self._create_admin(CLAIMS["uid"])
+        self.db.items[("ADMIN#" + admin.id, "PROFILE")].pop("firebase_uid")
+        self._assert_registered(admin)
 
     def _check_logout(self):
-        admin = self._create_admin("staff-1", firebase_uid=CLAIMS["uid"])
+        admin = self._create_admin(CLAIMS["uid"], firebase_uid=CLAIMS["uid"])
         self._assert_registered(admin)
         # Session identity must always come from the verified token.
         response = self.client.post(LOGOUT, headers=HEADERS, json={"uid": "other", "auth_time": 1})
@@ -163,18 +221,28 @@ class AdminAuthTests(unittest.TestCase):
         self.assertEqual(self.client.post(LOGOUT, headers=HEADERS).status_code, 204)
 
     def test_an_admin_id_matching_the_token_cannot_override_a_different_link(self):
-        self._create_admin(CLAIMS["uid"], firebase_uid="another-uid")
+        admin = self._create_admin(CLAIMS["uid"])
+        self.db.update_item("ADMIN#" + admin.id, "PROFILE", {"firebase_uid": "another-uid"})
         response = self.client.post("/admin/login", headers=HEADERS)
         self.assertEqual(response.json()["status"], "not_listed")
         self.assertEqual(self.client.get("/admin/rounds", headers=HEADERS).status_code, 403)
 
-    def test_stale_index_entry_does_not_grant_access(self):
-        previous = self._create_admin("staff-1", firebase_uid=CLAIMS["uid"])
-        self.db.update_item("ADMIN#staff-1", "PROFILE", {"firebase_uid": "changed"})
-        with patch.object(AdminsRepository, "get_admin_by_firebase_uid", return_value=previous):
-            response = self.client.get("/admin/rounds", headers=HEADERS)
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "not_listed")
+    def test_unlisted_uid_on_five_indexes_never_scans_or_auto_links(self):
+        with local_database() as db:
+            self.db = db
+            self.assertEqual({i["IndexName"] for i in db.table.global_secondary_indexes},
+                             {"GSI1", "GSI2", "GSI3", "GSI4", "GSI5"})
+            for sk in ("PROFILE", "ROLE"):
+                db.put_item({"PK": "ADMIN#001", "SK": sk, "email": CLAIMS["email"],
+                             "firebase_uid": CLAIMS["uid"], "role": "god"})
+            with patch.object(db, "scan", side_effect=AssertionError("Unexpected scan")):
+                login = self.client.post("/admin/login", headers=HEADERS)
+                self.assertEqual(login.status_code, 200, login.text)
+                self.assertEqual(login.json()["status"], "not_listed")
+                me = self.client.get("/admin/me", headers=HEADERS)
+                self.assertEqual(me.status_code, 403)
+                self.assertEqual(me.json()["detail"], "not_listed")
+                self._assert_registered(self._create_admin(CLAIMS["uid"]))
 
     def test_unlisted_user_receives_google_profile_without_self_registration(self):
         response = self.client.post("/admin/login", headers=HEADERS)
