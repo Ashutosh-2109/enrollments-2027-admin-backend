@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Annotated
-from uuid import uuid4
-
 from firebase_admin import auth as firebase_auth
 from pydantic import (
     BaseModel,
@@ -150,9 +148,10 @@ def _check_unique(user: User, users: UsersRepository) -> None:
 def create_user(payload: UserCreate, users: UsersRepository) -> User:
     """Create a Firebase Authentication account, then write the profile to DynamoDB.
 
-    The DynamoDB ``id`` is a random uuid, separate from the Firebase ``uid``.
-    The Firebase ``uid`` is stored as ``firebase_uid`` on the profile and the
-    repository writes the ``FIREBASE#<firebase_uid>`` GSI5 lookup key.
+    The DynamoDB ``id`` is the Firebase ``uid``, so ``USER#<id>`` keys match the
+    sign-in identity. The Firebase ``uid`` is also stored as ``firebase_uid`` on
+    the profile and the repository writes the ``FIREBASE#<firebase_uid>`` GSI5
+    lookup key.
     """
     now = datetime.now(timezone.utc)
 
@@ -166,7 +165,7 @@ def create_user(payload: UserCreate, users: UsersRepository) -> User:
         raise AdminConflict("user_already_exists")
 
     user = User(
-        id=uuid4().hex,
+        id=firebase_user.uid,
         created_at=now,
         last_modified_at=now,
         firebase_uid=firebase_user.uid,
@@ -243,7 +242,7 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
             continue
 
         user = User(
-            id=uuid4().hex,
+            id=firebase_user.uid,
             created_at=now,
             last_modified_at=now,
             firebase_uid=firebase_user.uid,

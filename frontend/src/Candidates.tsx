@@ -112,10 +112,12 @@ export default function Candidates() {
     <PageHeading title="Candidates">
       {isGod && (
         <>
-          <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>
-          <button className="btn" disabled={importing} onClick={() => document.getElementById('csv-import')?.click()}>
-            <Download size={17}/> Import CSV{importing ? '…' : ''}
-          </button>
+          <div className="candidate-actions">
+            <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>
+            <button className="btn" disabled={importing} onClick={() => document.getElementById('csv-import')?.click()}>
+              <Download size={17}/> Import CSV{importing ? '…' : ''}
+            </button>
+          </div>
           <input id="csv-import" type="file" accept=".csv" hidden onChange={e => {
             const file = e.target.files?.[0]
             if (file) void handleImport(file)
