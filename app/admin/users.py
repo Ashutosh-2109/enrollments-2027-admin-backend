@@ -49,7 +49,7 @@ class UserCreate(_Payload):
     name: Name
     reg_no: Registration
     email: EmailStr
-    mobile_no: Mobile
+    mobile_no: Mobile | None = None
 
 
 class UserBatchItem(_Payload):
