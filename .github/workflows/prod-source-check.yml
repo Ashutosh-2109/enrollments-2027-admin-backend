@@ -1,0 +1,27 @@
+name: Prod source check
+
+# Pull requests into prod may only come from this repository's dev branch.
+# The protect-prod ruleset requires the dev-only job to pass before merging.
+on:
+  pull_request:
+    branches:
+      - prod
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  dev-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the dev branch of this repository
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REF" != "dev" ] || [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error::Pull requests into prod must come from $BASE_REPO:dev, not $HEAD_REPO:$HEAD_REF."
+            exit 1
+          fi
+          echo "Source is $BASE_REPO:dev."
