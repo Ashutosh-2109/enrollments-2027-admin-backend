@@ -207,7 +207,9 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
 
     for index, item in enumerate(items, start=1):
         email_key = item.email.casefold()
-        result = BatchResult(row=index, name=item.name, reg_no=item.reg_no, email=item.email)
+        result = BatchResult(
+            row=index, name=item.name, reg_no=item.reg_no, email=item.email, status="error"
+        )
 
         if email_key in existing:
             result.status = "skipped"
